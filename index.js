@@ -16,6 +16,64 @@ return good .join ( '\n' );
 
 };
 
+$stringService = "This is a string returned by the 'stringService'";
+
+$numberService = 42;
+
+$functionService ( ... argv ) {
+
+const good = [ "This is the value returned by the 'functionService'" ];
+
+if ( ! argv .length )
+good .push ( "No arguments were provided during this call" );
+
+else
+good .push ( "Here are the provided arguments:", ... argv .map ( ( argument, index ) => `${ ++index }. ${ argument }` ) );
+
+return good .join ( '\n' );
+
+};
+
+$asyncService = async ( ... argv ) => `This is a value resolved by the 'asyncService' with ${ argv .length } argument(s)`;
+
+$throwingService ( ) {
+
+throw new Error ( "This is an error thrown by the 'throwingService'" );
+
+};
+
+$objectService = {
+
+[ Symbol .for ( 'app/main' ) ] ( ... argv ) {
+
+const good = [ "This is the main service of the 'objectService' sub manifest" ];
+
+if ( ! argv .length )
+good .push ( "No arguments were provided during this call" );
+
+else
+good .push ( "Here are the provided arguments:", ... argv .map ( ( argument, index ) => `${ ++index }. ${ argument }` ) );
+
+return good .join ( '\n' );
+
+},
+
+$stringService: "This is a string returned by the 'objectService' sub manifest",
+
+$functionService ( ... argv ) {
+
+return `This is a value returned by the 'functionService' of the 'objectService' sub manifest with ${ argv .length } argument(s)`;
+
+},
+
+$objectService: {
+
+$stringService: "This is a string returned by the deepest sub manifest"
+
+}
+
+};
+
 };
 
 constructor ( manifest = new App .#TestManifest ) {
@@ -37,7 +95,7 @@ let [ name, ... rest ] = argv;
 const manifest = this .#manifest;
 const key = '$' + name;
 
-if ( ! argv .length || ! manifest [ key ] ) {
+if ( ! argv .length || manifest [ key ] === undefined ) {
 
 const fallback = manifest [ Symbol .for ( 'app/main' ) ];
 
