@@ -1,10 +1,24 @@
 export default class App {
 
-constructor ( manifest = {
+static #TestManifest = class TestManifest {
 
-hello: ( ... argv ) => console .log ( "Hello " + ( argv .length ? argv .join ( ' ' ) : "World!" ) )
+[ Symbol .for ( 'app/main' ) ] ( ... argv ) {
 
-} ) {
+const good = [ "This is the main service of this test manifest" ];
+
+if ( ! argv .length )
+good .push ( "No arguments were provided during this call" );
+
+else
+good .push ( "Here are the provided arguments:", ... argv .map ( ( argument, index ) => `${ ++index }. ${ argument }` ) );
+
+return good .join ( '\n' );
+
+};
+
+};
+
+constructor ( manifest = new App .#TestManifest ) {
 
 if ( manifest === null || typeof manifest !== 'object' ) throw new TypeError ( 'manifest must be an object' );
 
@@ -17,20 +31,19 @@ Object .defineProperty ( this, 'main', { value: this .#main .bind ( this ) } );
 #manifest;
 #cache = new WeakMap;
 
-#main ( ... argv ) {
+async #main ( ... argv ) {
 
-if ( ! argv .length ) return this;
-
-let [ key, ... rest ] = argv;
+let [ name, ... rest ] = argv;
 const manifest = this .#manifest;
+const key = '$' + name;
 
-if ( ! Object .hasOwn ( manifest, key ) ) {
+if ( ! argv .length || ! manifest [ key ] ) {
 
 const fallback = manifest [ Symbol .for ( 'app/main' ) ];
 
 if ( typeof fallback === 'function' ) return fallback .call ( manifest, ... argv );
 
-throw new ReferenceError ( `unknown service "${ String ( key ) }"` );
+throw new ReferenceError ( `unknown service '${ String ( name ) }'` );
 
 };
 
@@ -47,7 +60,7 @@ subapp = this .#cache .get ( service );
 
 else {
 
-subapp = new this .constructor ( service );
+subapp = new App ( service );
 
 this .#cache .set ( service, subapp );
 
