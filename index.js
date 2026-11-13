@@ -24,13 +24,13 @@ if ( ! argv .length ) return this;
 let [ key, ... rest ] = argv;
 const manifest = this .#manifest;
 
-if ( ! Object .prototype .hasOwnProperty .call ( manifest, key ) ) {
+if ( ! Object .hasOwn ( manifest, key ) ) {
 
 const fallback = manifest [ Symbol .for ( 'app/main' ) ];
 
 if ( typeof fallback === 'function' ) return fallback .call ( manifest, ... argv );
 
-return undefined;
+throw new ReferenceError ( `unknown service "${ String ( key ) }"` );
 
 };
 
