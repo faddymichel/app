@@ -1,10 +1,14 @@
 export default class App {
 
-constructor () {
+constructor ( manifest = {} ) {
+
+this .#manifest = manifest;
 
 Object .defineProperty ( this, 'main', { value: this .#main .bind ( this ) } );
 
 };
+
+#manifest;
 
 #cache = new WeakMap;
 
@@ -13,10 +17,10 @@ Object .defineProperty ( this, 'main', { value: this .#main .bind ( this ) } );
 if ( ! argv .length ) return this;
 
 const [ key, ... rest ] = argv;
+const manifest = this .#manifest;
+const service = manifest [ key ];
 
-const service = ( this .manifest ?? {} ) [ key ];
-
-if ( typeof service === 'function' ) return service .call ( this, ... rest );
+if ( typeof service === 'function' ) return service .call ( manifest, ... rest );
 
 if ( service !== null && typeof service === 'object' ) {
 
@@ -24,7 +28,7 @@ let subapp = this .#cache .get ( service );
 
 if ( ! subapp ) {
 
-subapp = Object .assign ( new App, { manifest: service } );
+subapp = new App ( service );
 
 this .#cache .set ( service, subapp );
 
