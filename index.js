@@ -2,6 +2,8 @@ export default class App {
 
 constructor ( manifest = {} ) {
 
+if ( manifest === null || typeof manifest !== 'object' ) throw new TypeError ( 'manifest must be an object' );
+
 this .#manifest = manifest;
 
 Object .defineProperty ( this, 'main', { value: this .#main .bind ( this ) } );
