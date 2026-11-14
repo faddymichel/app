@@ -1,84 +1,80 @@
 # Review — `index.js`
 
-Small, elegant service-locator. The private `#Path` protocol, the `'$'` prefix for string/number keys and the `WeakMap` cache are good ideas. Below are the issues I found, worst first.
+## Summary
 
-## Blocking
+A small service locator: a manifest object is walked with `app .main ( 'a', 'b', ... args )`, where every path segment is looked up on the manifest, plain objects become nested sub-apps, functions are the actual services, and primitives are returned as-is. The design is compact and the privacy discipline (`#manifest`, `#cache`, `#main`, `#Path`) is good — the path sentinel can never be forged from the outside, and `main` is locked with `Object .defineProperty`. Below: what I think is wrong, what is risky, and what is only taste.
 
-### 1. Syntax error in the `ReferenceError` message
+## Bugs
 
-```js
-throw new ReferenceError ( `'${ path .map ( name => String ( name ) .join ( ' ' ) }' service is missing` );
-```
+### 1. `'$undefined'` is a reachable service name
 
-The `.join` is applied to `String ( name )` instead of to the mapped array, and `map (` is never closed, so the whole module fails to parse. Fix:
+When `argv` is empty, the `switch` on `typeof name` is skipped but `key` is still computed:
 
 ```js
-throw new ReferenceError ( `'${ path .map ( name => String ( name ) ) .join ( ' ' ) }' service is missing` );
+const key = typeof name === 'symbol' ? name : '$' + name;   // name === undefined → '$undefined'
 ```
 
-Note that `path` is a `Path` (an `Array` subclass), so `map` returns a `Path`, not a plain array — harmless here, but worth keeping in mind.
-
-## Correctness
-
-### 2. Implicit fallthrough `'object'` → `'undefined'`
-
-It works (a `null` service is meant to be "missing"), but it is invisible to a reader and most linters will flag it. Make it explicit:
+So `app .main ()` looks up `manifest [ '$undefined' ]` before falling back to `manifest [ App .main ]`. A manifest that happens to declare `$undefined` hijacks the no-argument call. Better to short-circuit before the lookup:
 
 ```js
-case 'object':
-
-if ( service === null ) return this .#missing ( path, argv );
-
-// ... sub-manifest handling
+if ( ! argv .length ) return this .main ( path, App .main );
 ```
 
-or simply test `service === null` before the `switch`.
+### 2. String and number names collide
 
-### 3. Sub-manifest reached with no remaining name
+`1` and `'1'` both produce `'$1'`. That may be intended, but nothing says so; either document it or keep numbers out of the accepted types.
 
-`app .main ( 'db' )` where `db` is an object resolves to `subapp .main ( path )`: `name` is `undefined`, so it throws `TypeError: service name must be a symbol, a string or a number` instead of the more useful behaviour of delegating to the sub-manifest's `[ App .main ]` (or a `ReferenceError`). Suggested: when `argv` is empty after the path, route to `App .main` of that manifest.
+### 3. Error paths are asynchronous, the constructor’s is not
 
-### 4. `'$' + name` collides string and number keys
+`#main` is `async`, so the `TypeError` for a bad service name and the `ReferenceError` for a missing service are rejections, while the constructor’s `TypeError` is thrown synchronously. Callers therefore need two different error-handling styles. Also, every primitive service is wrapped in a promise, which forces `await` on calls that are purely synchronous. Worth deciding explicitly: either stay async everywhere (and say so in the docs) or make `#main` sync and let services return promises on their own.
 
-`main ( 1 )` and `main ( '1' )` both resolve to `$1`. Fine if intended, but it should be documented; otherwise encode the type in the key.
+## Risks / rough edges
 
-### 5. Infinite-ish recursion guard for the fallback
+### 4. `typeof manifest !== 'object'` rejects functions and class objects
 
-`this .main ( path, App .main, ... argv )` is safe only because `manifest [ App .main ]` was just checked to be a function. If a subclass overrides `#main`'s lookup, or if `App .main` is later re-assigned to a non-function between the check and the call, the recursion is no longer guaranteed to terminate. Calling the fallback directly (`return fallback .call ( manifest, ... argv )`) is simpler and removes the risk — at the cost of not re-entering the `switch`.
+The message says *“manifest must be an object of any class”*, but `typeof` reports `'function'` for functions and classes, so a class used as a namespace (`new App ( class { static [ App .main ] () {} } )`) is refused. If that is deliberate, the message should say “must be a non-function object”. Note `null` is already handled, and arrays currently pass.
 
-## API / design notes
+### 5. `new this .constructor ( service )`
 
-### 6. `#main` is `async`, so every service becomes a promise
+The comment acknowledges it, but it is still a hard constraint on every subclass: the first parameter must stay the manifest. `Symbol .species`, or a protected `#spawn ( manifest )` hook, would make the contract explicit instead of implicit.
 
-Even `main ( 'name' )` on a plain string service returns a `Promise`. That is a legitimate choice (uniform API), but it should be stated in the docs: the default `HelloManifest` returns a promise, which surprises first-time users.
+Related: since `main` is defined as a **non-configurable own property** in the constructor, a subclass cannot re-define it on the instance (`defineProperty` would throw) and cannot shadow it from its prototype. That is the point, but it should be written down.
 
-### 7. Function services get no access to the app
+### 6. The fallback re-enters the public `main`
 
-`service .call ( manifest, ... rest )` gives the service its manifest as `this` but no way to resolve other services (no `app`, no `path`). A service that needs a dependency has to reach it through `this .$other`, which is a raw value, not a resolved one. Passing the app (or a bound resolver) as the last argument would make the container actually composable.
+```js
+if ( typeof fallback === 'function' ) return this .main ( path, App .main, ... argv );
+```
 
-### 8. Class services
+This costs an extra dispatch round and pushes `App .main` onto `path`, so any error raised deeper reports a path containing `Symbol(app/main)`. Calling `fallback .call ( manifest, ... argv )` directly would be cheaper and keep the path clean — unless re-entry is wanted so that `App .main` itself can be a sub-manifest, in which case say so in the comment.
 
-A service that is a `class` is `typeof 'function'` and is therefore *called* without `new`, which throws. Either document it or detect `prototype`-bearing functions.
+### 7. The manifest is shared, not owned
 
-### 9. `new this .constructor ( service )`
+`#manifest` keeps a live reference; mutating the manifest after construction silently changes the app, and `#cache` still hands out the sub-app built from the *old* object only if the object identity is kept. Consistent, but worth a line of documentation.
 
-The comment acknowledges it, but it is a real constraint: any subclass must keep the single-argument signature. Consider a protected static factory (`static #create` / `static from`) so subclasses have one explicit extension point.
+### 8. Symbol names are used unprefixed
 
-### 10. `Symbol .for ( 'app/main' )`
-
-The global symbol registry makes the key cross-realm and cross-library shareable — good for interop, but `'app/main'` is a very generic name and may clash. Something like `'@scope/app#main'` is safer.
-
-### 11. Symbol keys are not prefixed
-
-String/number names are namespaced with `'$'`, but symbol names are used as-is, so `main ( Symbol .toPrimitive )` or `main ( Symbol .iterator )` can hit inherited prototype members. Minor, but it breaks the "only declared services are reachable" invariant.
+Strings get a `'$'` prefix, which nicely keeps `toString`, `__proto__`, etc. out of reach. Symbols are passed straight through and inherited properties are explicitly allowed, so well-known symbols inherited from a prototype (e.g. a custom `Symbol .iterator`) are reachable as services. Low risk, but it breaks the symmetry the `'$'` prefix establishes.
 
 ## Nits
 
-* `main` is defined with `Object .defineProperty` but has no `name`/docs; `{ value: ..., writable: false, enumerable: false, configurable: false }` spelled out would document the intent better than relying on defaults.
-* `const [ name, ... rest ] = argv;` allocates a new array on every call; `argv [ 0 ]` + `argv .slice ( 1 )` is equivalent and no clearer, so this is fine — just noting the hot path.
-* `NaN` as a name produces the key `$NaN`; probably worth rejecting non-finite numbers in the name validation.
-* The `TypeError` in the constructor also rejects functions as manifests, although a function is a perfectly usable namespace object. `typeof manifest !== 'object' && typeof manifest !== 'function'` would be more permissive.
+* The fall-through from `case 'object'` to `case 'undefined'` is intentional and commented, but most linters will flag it; a `// falls through` marker on the line before `case 'undefined'` silences them.
+* `path .map ( name => String ( name ) )` can be `path .map ( String )`.
+* `const [ name, ... rest ] = argv;` copies the array on every hop; `argv [ 0 ]` plus `argv .slice ( 1 )` is the same cost, and `rest` is only needed on two branches.
+* `Path extends Array` means `path .map ( ... )` returns a `Path`, not an `Array`. Harmless here, but a `WeakSet` of path arrays, or a private symbol tag, would avoid the subclass semantics entirely.
+* `App .main = Symbol .for ( 'app/main' )` uses the global registry, so the key is shared with anything else that picks `'app/main'`. That is presumably the interop goal; mention the trade-off.
+* Binding `main` per instance adds one closure per app and per sub-app. With the cache that is bounded, but a prototype method guarded by the private `#Path` check would be free.
 
-## Verdict
+## Good
 
-One blocker (#1, the file does not parse), two real behaviour bugs (#2, #3), the rest are documentation and design choices. Once #1 is fixed the design holds up well.
+* Recursion always consumes one `argv` element, so cyclic manifests cannot loop forever.
+* `#cache` as a `WeakMap` keyed by the sub-manifest gives stable sub-app identity without retaining dead manifests.
+* The accumulated `path` produces genuinely useful `ReferenceError` messages.
+* The default `HelloManifest` makes `new App () .main ()` work out of the box — a nice smoke test.
+
+## Suggested next steps
+
+1. Fix the `'$undefined'` lookup.
+2. Decide and document the sync/async error contract.
+3. Add JSDoc (or types) for `main`’s signature, the `App .main` fallback, and the subclass constructor contract.
+4. Add tests for: missing service, `null` service, primitive service, nested sub-manifest reuse from the cache, invalid name type, and the no-argument call.
