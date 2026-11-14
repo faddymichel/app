@@ -1,11 +1,18 @@
 export default class App {
 
-constructor ( manifest = new App .#TestManifest ) {
+static main = Symbol .for ( 'app/main' );
+
+constructor ( manifest = {
+
+[ App .main ] ( ... argv ) { return `Hello ${ argv .length ? argv .join ( ' ' ) : "World" }!` }
+
+} ) {
 
 if ( manifest === null || typeof manifest !== 'object' ) throw new TypeError ( 'manifest must be an object of any class' );
 
 this .#manifest = manifest;
 
+// 'main' is non-writable/non-enumerable/non-configurable
 Object .defineProperty ( this, 'main', { value: this .#main .bind ( this ) } );
 
 };
@@ -18,9 +25,17 @@ async #main ( ... argv ) {
 const [ name, ... rest ] = argv;
 const manifest = this .#manifest;
 
-// registered symbols are resolved through their registry key, prefixed with '_' to never collide with string names
+switch ( typeof name ) {
 
-const key = typeof name === 'symbol' ? '$_' + Symbol .keyFor ( name ) : '$' + name;
+case 'symbol':
+case 'string':
+case 'number': break;
+
+default: throw new TypeError ( 'service name must be a symbol, a string or a number' );
+
+};
+
+const key = typeof name === 'symbol' ? name : '$' + name;
 
 // both owned and Inherited properties are treated as services
 
@@ -30,6 +45,7 @@ switch ( typeof service ) {
 
 case 'boolean':
 case 'number':
+case 'bigint':
 case 'string':
 case 'symbol':
 
@@ -41,30 +57,33 @@ case 'function':
 
 return service .call ( manifest, ... rest );
 
-case 'object':
+case 'object': {
 
 if ( service !== null ) {
 
-let subapp;
+let subapp = this .#cache .get ( service );
 
-if ( this .#cache .has ( service ) )
-this .#cache .set ( service, new App ( service ) );
+if ( ! subapp )
+// classes that extends App should pay attention to this App class constructor
+this .#cache .set ( service, subapp = new this .constructor ( service ) );
 
-return this .#cache .get ( service ) .main ( ... rest );
+return subapp .main ( ... rest );
 
 };
 
-case 'undefined':
+};
+
+case 'undefined': {
 
 // Service whose value is undefined or null is treated as missing
 
-const fallback = manifest [ Symbol .for ( 'app/main' ) ];
+const fallback = manifest [ App .main ];
 
 // in this case the main service is provided with full argv to be fully free on how to operate this call
 
 if ( typeof fallback === 'function' ) return fallback .call ( manifest, ... argv );
 
-throw new ReferenceError ( `'${ String ( name ) }'` service is missing` );
+throw new ReferenceError ( `'${ String ( name ) }' service is missing` );
 
 };
 

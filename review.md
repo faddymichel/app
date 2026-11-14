@@ -1,37 +1,30 @@
 # Review of `index.js`
 
-## Summary
+## Overview
 
-Small, readable dispatcher: a manifest object maps names to services, and `main ( ... argv )` walks the manifest with the head of `argv` and delegates the tail. The `$` prefix on string keys is a neat guard against reaching `__proto__` / `constructor` by accident, and caching sub-apps in a `WeakMap` avoids rebuilding the tree on every call. Below are the points worth fixing before this grows.
+`App` is a tiny service resolver: a *manifest* object maps names to services, and `main ( name, ... rest )` resolves one of them. Nested objects become sub-manifests handled by sub-apps, so a manifest is really a tree and `main` walks it one segment per argument. The design is small, readable and dependency free.
 
-## Blocking
+## What works well
 
-1. **`main` symbol is not exported.** The default manifest uses `[ main ]`, but a user writing their own manifest has no reference to it. They have to guess `Symbol .for ( 'app/main' )`. Either `export const main = Symbol .for ( 'app/main' )` or expose it as `App .main`.
-2. **`Symbol .for` is a global registry.** Any other library using the same string gets the same symbol, across the whole realm. If the key is meant to be private, use `Symbol ( 'app/main' )` and export it; if it is meant to be a shared protocol, document that on purpose.
-3. **`const fallback` lives in the same block as `case 'object'`.** All `case` clauses share one lexical scope, so `fallback` is in TDZ while the `'object'` branch runs. It works today only because that branch returns first. Move the declaration out of the `switch` (or wrap each case in braces).
-4. **Implicit fall-through from `'object'` to `'undefined'`.** This is intentional (a `null` service is "missing"), but it is invisible to a reader and most linters will flag it. Add an explicit `// falls through` comment, or handle `service === null` by jumping to a named helper.
+* **Immutable entry point.** `main` is installed with `Object .defineProperty`, so it is non-writable, non-enumerable and non-configurable, and it is pre-bound: it can be destructured and passed around safely.
+* **Private state.** `#manifest` and `#cache` are real private fields, so a manifest cannot be swapped after construction.
+* **Namespacing of string keys.** Prefixing with `'$'` keeps user names away from `Object .prototype` members (`toString`, `constructor`, `__proto__`…), while still allowing inherited properties to act as services on purpose.
+* **Sub-app caching.** The `WeakMap` keyed by the sub-manifest object avoids rebuilding a sub-app on every call and lets garbage collection do its job.
+* **Extensibility.** Sub-apps are created with `new this .constructor ( … )`, so a subclass keeps its own type all the way down the tree.
+* **Argument validation.** The constructor rejects non-objects, and `main` now rejects names that are not a symbol, a string or a number, so a bad call fails early with a clear `TypeError` instead of silently resolving `'$[object Object]'`.
 
-## Smaller issues
+## Points to watch
 
-5. **`let subapp;` is dead code.** Remove it.
-6. **Double `WeakMap` lookup.** `has` then `get` can be one `get` with a nullish check:
+* **Intentional fall-through.** `case 'object'` only returns when the service is non-null; a `null` service falls through to `case 'undefined'`. This is deliberate ("null is treated as missing") but it is the kind of thing a linter flags and a future reader breaks — the comment helps, an explicit `// falls through` would help more.
+* **`async` without `await`.** `#main` never awaits; `async` is used only to wrap every result in a promise. That is a fine contract, but it means even constant services cost a microtask, and synchronous errors become rejections.
+* **Number keys.** `1` and `'1'` resolve to the same `'$1'` service. Acceptable, probably intended, worth documenting.
+* **Default manifest.** The default parameter builds a fresh object per construction, so two default apps never share a cache entry. Harmless, just not shared.
+* **Error messages.** The missing-service error only reports the last segment, not the path walked so far; on a deep tree that makes debugging harder.
+* **Extra arguments.** When a service is a primitive, `rest` is silently ignored; no warning is emitted.
 
-```js
-let subapp = this .#cache .get ( service );
-if ( subapp === undefined ) this .#cache .set ( service, subapp = new App ( service ) );
-return subapp .main ( ... rest );
-```
+## Suggestions
 
-7. **Symbol names bypass the `$` guard.** `'$' + name` protects string lookups, but a symbol name is used raw, so `app .main ( Symbol .iterator )` or `app .main ( main )` reaches inherited / internal slots — passing the `main` symbol returns the fallback invoked with `rest` instead of full `argv`. Decide whether symbol names are a feature; if yes, at least exclude the `main` symbol.
-8. **Non-string, non-symbol names are stringified silently.** `'$' + name` coerces objects via `toString` (`'$[object Object]'`) and can throw for a `Symbol .toPrimitive` trap or a `null` prototype object. Validate `name` is a string or symbol, or normalise it explicitly.
-9. **`app .main ()` with no arguments looks up `'$undefined'`.** It lands on the fallback, which is probably right, but it is accidental. Handle `argv .length === 0` explicitly.
-10. **Functions are rejected as manifests.** `typeof manifest !== 'object'` excludes callable objects, which otherwise behave like fine containers. `typeof manifest === 'function'` could be allowed. Arrays, on the other hand, are accepted and will mostly surprise.
-11. **`new App ( service )` hardcodes the base class.** The comment admits it; `new this .constructor ( service )` would respect subclasses, at the cost of assuming the subclass keeps the one-argument signature. Pick one and document it.
-12. **Everything is async.** A constant service still returns a promise because `#main` is `async`. That is a reasonable uniform contract, but it should be stated in the docs, since `app .main ( 'version' )` returning a promise is surprising.
-13. **`ReferenceError` for a missing service.** It reads oddly for a runtime lookup failure; a dedicated error class (or `TypeError`) carries more intent and lets callers branch on it. The message should probably also include the path consumed so far, not just the last name — debugging a three-level miss is painful otherwise.
-14. **`main` is an own bound property per instance.** It gives the immutability the comment wants, but costs one closure per instance and prevents overriding in subclasses. A non-writable prototype method would be cheaper if that trade-off is acceptable.
-
-## Nits
-
-15. Stray semicolons after the class body, the constructor body, the method body and the `switch`/`if` blocks. Harmless, but noisy.
-16. No tests and no JSDoc. The dispatch rules (prefix convention, fallback contract, caching, promise-returning `main`) are exactly the kind of thing a short test file would pin down.
+1. Add an explicit `// falls through` comment before `case 'undefined'`.
+2. Include the resolved path in the `ReferenceError` message.
+3. Document the public contract (always a promise, name types, `App .main` fallback) in a short header comment or a README.
+4. Add tests for: primitive services, function services and their `this`, nested manifests, sub-app caching identity, `null`/`undefined` services, the `App .main` fallback and the two `TypeError` cases.
