@@ -1,62 +1,37 @@
-# Review — `index.js`
+# Review of `index.js`
 
-Overall the shape is good: a tiny recursive service locator, no dependencies, private state, a `WeakMap` cache for sub-apps, and a bound `main` that can be destructured. The notes below go from blocking to cosmetic.
+## Summary
 
-## Bugs
+Small, readable dispatcher: a manifest object maps names to services, and `main ( ... argv )` walks the manifest with the head of `argv` and delegates the tail. The `$` prefix on string keys is a neat guard against reaching `__proto__` / `constructor` by accident, and caching sub-apps in a `WeakMap` avoids rebuilding the tree on every call. Below are the points worth fixing before this grows.
 
-### 1. The `$` / `$_` prefixes *do* collide
+## Blocking
 
-```js
-const key = typeof name === 'symbol' ? '$_' + Symbol .keyFor ( name ) : '$' + name;
-```
+1. **`main` symbol is not exported.** The default manifest uses `[ main ]`, but a user writing their own manifest has no reference to it. They have to guess `Symbol .for ( 'app/main' )`. Either `export const main = Symbol .for ( 'app/main' )` or expose it as `App .main`.
+2. **`Symbol .for` is a global registry.** Any other library using the same string gets the same symbol, across the whole realm. If the key is meant to be private, use `Symbol ( 'app/main' )` and export it; if it is meant to be a shared protocol, document that on purpose.
+3. **`const fallback` lives in the same block as `case 'object'`.** All `case` clauses share one lexical scope, so `fallback` is in TDZ while the `'object'` branch runs. It works today only because that branch returns first. Move the declaration out of the `switch` (or wrap each case in braces).
+4. **Implicit fall-through from `'object'` to `'undefined'`.** This is intentional (a `null` service is "missing"), but it is invisible to a reader and most linters will flag it. Add an explicit `// falls through` comment, or handle `service === null` by jumping to a named helper.
 
-The comment claims the `_` makes collisions impossible, but string names are arbitrary:
+## Smaller issues
 
-```js
-app .main ( '_ping' )                 // looks up '$_ping'
-app .main ( Symbol .for ( 'ping' ) )  // looks up '$_ping' too
-```
-
-Both resolve to the same entry. Simplest fix: stop stringifying symbols and use them as keys directly, which also makes the manifest literal read better and matches how the fallback is already looked up.
+5. **`let subapp;` is dead code.** Remove it.
+6. **Double `WeakMap` lookup.** `has` then `get` can be one `get` with a nullish check:
 
 ```js
-const key = typeof name === 'symbol' ? name : '$' + name;
+let subapp = this .#cache .get ( service );
+if ( subapp === undefined ) this .#cache .set ( service, subapp = new App ( service ) );
+return subapp .main ( ... rest );
 ```
 
-If you want to keep the string encoding, at least make the first character disjoint (`'$' + name` vs `'@' + Symbol .keyFor ( name )`).
-
-### 2. Unregistered symbols all map to the same service
-
-`Symbol .keyFor ( Symbol ( 'x' ) )` and `Symbol .keyFor ( Symbol .iterator )` are `undefined`, so every non-registered symbol resolves to `'$_undefined'`. Either use the symbol itself as the key (see above) or reject it explicitly with a `TypeError`.
-
-### 3. `bigint` services silently return `undefined`
-
-The `switch` has no `default`, and `bigint` is not listed with the other primitives, so a service holding `10n` falls out of the function and resolves to `undefined` instead of either returning the value or throwing. Add `case 'bigint':` next to `'number'`, and add a `default:` that throws so no type can ever fail quietly.
-
-### 4. Subclasses are not propagated
-
-`new App ( service )` is hard-coded, so `class MyApp extends App` builds plain `App` sub-apps. Use `new this .constructor ( service )` (or `new.target`-aware factory) if subclassing is meant to be supported.
-
-## Correctness risks
-
-* **`const` inside a `switch` without a block.** `const fallback` lives in the lexical scope of the whole `switch`; it works today only because every earlier case returns. Wrap each case body in `{ }`.
-* **Implicit fall-through** from `case 'object'` (when `service === null`) into `case 'undefined'`. Intentional, but add an explicit `// falls through` comment — linters and future readers will both flag it.
-* **`async` with no `await`.** `#main` never awaits, so the `async` only serves to wrap results and turn throws into rejections; recursion then adds one microtask tick per nesting level. Make it sync and let callers wrap, or keep it and document that `main` always returns a promise.
-* **Primitive services ignore `rest`.** `app .main ( 'version', 'oops' )` silently drops the extra arguments. Decide: ignore, or throw on surplus arguments.
-* **Getters in the manifest** are invoked on every lookup (`manifest [ key ]`) and may throw. Worth a line in the docs.
-* **Validation rejects functions.** `typeof manifest !== 'object'` refuses a callable manifest even though the message says “an object of any class”. Either accept `'function'` or reword the message.
+7. **Symbol names bypass the `$` guard.** `'$' + name` protects string lookups, but a symbol name is used raw, so `app .main ( Symbol .iterator )` or `app .main ( main )` reaches inherited / internal slots — passing the `main` symbol returns the fallback invoked with `rest` instead of full `argv`. Decide whether symbol names are a feature; if yes, at least exclude the `main` symbol.
+8. **Non-string, non-symbol names are stringified silently.** `'$' + name` coerces objects via `toString` (`'$[object Object]'`) and can throw for a `Symbol .toPrimitive` trap or a `null` prototype object. Validate `name` is a string or symbol, or normalise it explicitly.
+9. **`app .main ()` with no arguments looks up `'$undefined'`.** It lands on the fallback, which is probably right, but it is accidental. Handle `argv .length === 0` explicitly.
+10. **Functions are rejected as manifests.** `typeof manifest !== 'object'` excludes callable objects, which otherwise behave like fine containers. `typeof manifest === 'function'` could be allowed. Arrays, on the other hand, are accepted and will mostly surprise.
+11. **`new App ( service )` hardcodes the base class.** The comment admits it; `new this .constructor ( service )` would respect subclasses, at the cost of assuming the subclass keeps the one-argument signature. Pick one and document it.
+12. **Everything is async.** A constant service still returns a promise because `#main` is `async`. That is a reasonable uniform contract, but it should be stated in the docs, since `app .main ( 'version' )` returning a promise is surprising.
+13. **`ReferenceError` for a missing service.** It reads oddly for a runtime lookup failure; a dedicated error class (or `TypeError`) carries more intent and lets callers branch on it. The message should probably also include the path consumed so far, not just the last name — debugging a three-level miss is painful otherwise.
+14. **`main` is an own bound property per instance.** It gives the immutability the comment wants, but costs one closure per instance and prevents overriding in subclasses. A non-writable prototype method would be cheaper if that trade-off is acceptable.
 
 ## Nits
 
-* `let subapp;` is dead — remove it.
-* Triple `WeakMap` access; one lookup is enough:
-  ```js
-  let subapp = this .#cache .get ( service );
-  if ( subapp === undefined ) this .#cache .set ( service, subapp = new App ( service ) );
-  return subapp .main ( ... rest );
-  ```
-* `Symbol .for ( 'app/main' )` is built twice (default manifest + fallback). Hoist it to a module-level `const MAIN`.
-* The default manifest declares `main` under the raw symbol while every other service is reached through the `'$'` scheme, so the default `main` is reachable only as a fallback, never by name. Fixing bug 1 makes the two schemes consistent.
-* The `ReferenceError` message is helpful; adding the key actually probed (`'$ping'`) would make debugging nested manifests faster.
-* `Object .defineProperty ( this, 'main', { value } )` makes `main` non-writable/non-enumerable/non-configurable — fine and probably deliberate; a one-line comment saying so would prevent someone “simplifying” it into a class field.
-* No tests and no JSDoc for the public surface (`constructor`, `main`, the `app/main` contract). Worth adding before this grows.
+15. Stray semicolons after the class body, the constructor body, the method body and the `switch`/`if` blocks. Harmless, but noisy.
+16. No tests and no JSDoc. The dispatch rules (prefix convention, fallback contract, caching, promise-returning `main`) are exactly the kind of thing a short test file would pin down.
