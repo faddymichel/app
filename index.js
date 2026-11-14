@@ -1,84 +1,8 @@
 export default class App {
 
-static #TestManifest = class TestManifest {
-
-[ Symbol .for ( 'app/main' ) ] ( ... argv ) {
-
-const good = [ "This is the main service of this test manifest" ];
-
-if ( ! argv .length )
-good .push ( "No arguments were provided during this call" );
-
-else
-good .push ( "Here are the provided arguments:", ... argv .map ( ( argument, index ) => `${ ++index }. ${ argument }` ) );
-
-return good .join ( '\n' );
-
-};
-
-$stringService = "This is a string returned by the 'stringService'";
-
-$numberService = 42;
-
-$functionService ( ... argv ) {
-
-const good = [ "This is the value returned by the 'functionService'" ];
-
-if ( ! argv .length )
-good .push ( "No arguments were provided during this call" );
-
-else
-good .push ( "Here are the provided arguments:", ... argv .map ( ( argument, index ) => `${ ++index }. ${ argument }` ) );
-
-return good .join ( '\n' );
-
-};
-
-$asyncService = async ( ... argv ) => `This is a value resolved by the 'asyncService' with ${ argv .length } argument(s)`;
-
-$throwingService ( ) {
-
-throw new Error ( "This is an error thrown by the 'throwingService'" );
-
-};
-
-$objectService = {
-
-[ Symbol .for ( 'app/main' ) ] ( ... argv ) {
-
-const good = [ "This is the main service of the 'objectService' sub manifest" ];
-
-if ( ! argv .length )
-good .push ( "No arguments were provided during this call" );
-
-else
-good .push ( "Here are the provided arguments:", ... argv .map ( ( argument, index ) => `${ ++index }. ${ argument }` ) );
-
-return good .join ( '\n' );
-
-},
-
-$stringService: "This is a string returned by the 'objectService' sub manifest",
-
-$functionService ( ... argv ) {
-
-return `This is a value returned by the 'functionService' of the 'objectService' sub manifest with ${ argv .length } argument(s)`;
-
-},
-
-$objectService: {
-
-$stringService: "This is a string returned by the deepest sub manifest"
-
-}
-
-};
-
-};
-
 constructor ( manifest = new App .#TestManifest ) {
 
-if ( manifest === null || typeof manifest !== 'object' ) throw new TypeError ( 'manifest must be an object' );
+if ( manifest === null || typeof manifest !== 'object' ) throw new TypeError ( 'manifest must be an object of any class' );
 
 this .#manifest = manifest;
 
@@ -91,44 +15,60 @@ Object .defineProperty ( this, 'main', { value: this .#main .bind ( this ) } );
 
 async #main ( ... argv ) {
 
-let [ name, ... rest ] = argv;
+const [ name, ... rest ] = argv;
 const manifest = this .#manifest;
-const key = '$' + name;
 
-if ( ! argv .length || manifest [ key ] === undefined ) {
+// registered symbols are resolved through their registry key, prefixed with '_' to never collide with string names
 
-const fallback = manifest [ Symbol .for ( 'app/main' ) ];
+const key = typeof name === 'symbol' ? '$_' + Symbol .keyFor ( name ) : '$' + name;
 
-if ( typeof fallback === 'function' ) return fallback .call ( manifest, ... argv );
-
-throw new ReferenceError ( `unknown service '${ String ( name ) }'` );
-
-};
+// both owned and Inherited properties are treated as services
 
 const service = manifest [ key ];
 
-if ( typeof service === 'function' ) return service .call ( manifest, ... rest );
+switch ( typeof service ) {
 
-if ( service !== null && typeof service === 'object' ) {
+case 'boolean':
+case 'number':
+case 'string':
+case 'symbol':
+
+return service;
+
+// function services are never treated as sub-manifests
+
+case 'function':
+
+return service .call ( manifest, ... rest );
+
+case 'object':
+
+if ( service !== null ) {
 
 let subapp;
 
 if ( this .#cache .has ( service ) )
-subapp = this .#cache .get ( service );
+this .#cache .set ( service, new App ( service ) );
 
-else {
-
-subapp = new App ( service );
-
-this .#cache .set ( service, subapp );
+return this .#cache .get ( service ) .main ( ... rest );
 
 };
 
-return subapp .main ( ... rest );
+case 'undefined':
+
+// Service whose value is undefined or null is treated as missing
+
+const fallback = manifest [ Symbol .for ( 'app/main' ) ];
+
+// in this case the main service is provided with full argv to be fully free on how to operate this call
+
+if ( typeof fallback === 'function' ) return fallback .call ( manifest, ... argv );
+
+throw new ReferenceError ( `'${ String ( name ) }'` service is missing` );
 
 };
 
-return service;
+};
 
 };
 
