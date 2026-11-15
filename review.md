@@ -38,6 +38,15 @@ It will not catch longer cycles, but it kills the self-referential one and saves
 ### 2. Classes as services fail cryptically — *low severity*
 
 `typeof class {} === 'function'`, so a class service is reached by `service .call ( ... )` and throws `TypeError: Class constructor cannot be invoked without new`. Either document it, or detect it and throw a message that names the service.
+The cheapest reliable test is the `prototype` property descriptor: a class always owns a non-writable `prototype`, while an ordinary function's `prototype` is writable and arrow functions, methods and bound functions own none at all.
+
+```js
+const isClass = service =>
+	typeof service === 'function'
+	&& Object .getOwnPropertyDescriptor ( service, 'prototype' ) ?.writable === false;
+```
+
+A source sniff — `/^class[\s{]/ .test ( Function .prototype .toString .call ( service ) )` — reads more obviously but breaks on bound classes and on any environment that strips sources, so it is better kept as a fallback than as the test itself. Either way the guard belongs right before `service .call ( ... )`, so the thrown message can name the service and the path that reached it.
 
 ### 3. Extra arguments are silently dropped — *low severity*
 
