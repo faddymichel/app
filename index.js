@@ -1,3 +1,33 @@
+// Blockers
+
+// 1. `engine` is a dead extension point: every nested call goes through the private
+//    `#processor` — `#engine` binds it once in a field initializer and the subapp branch
+//    calls `subapp .#processor ( ... )` directly — so a subclass overriding `engine`
+//    is silently bypassed for everything but the very first call. `spawn` is the only
+//    hook that actually runs.
+
+// 2. The missing-service fallback lies about the path: the unresolved name is already
+//    pushed onto `path` before `manifest .$` is reached, and the same name is then
+//    passed again at the head of `argv`. The main service receives it twice and sees a
+//    path pointing at a service that was never resolved — the same path is what the
+//    ReferenceError message is built from.
+
+// 3. Class detection is a guess: `Object .getOwnPropertyDescriptor ( service, 'prototype' ) ?.writable === false`
+//    is true for any frozen plain function (constructed with `new`, wrongly) and false
+//    for bound or proxied classes and for anything without an own `prototype`
+//    (called without `new`, which throws).
+
+// 4. Lookup walks the prototype chain, so the `$` namespace is injectable: anything
+//    that lands on a shared base class — or on `Object .prototype` — becomes a service
+//    of every manifest that does not own that key.
+
+// 5. `#cache` is per parent instance, so the same sub-manifest reached from two parents
+//    spawns two subapps with two caches, and nothing bounds recursion: a manifest graph
+//    with a cycle of `$` main services recurses until the stack dies.
+
+// 6. `context` is frozen but `manifest` is handed over raw, so any service can rewrite
+//    the whole app's service table — including the subapps already cached against it.
+
 // App
 // for developing Apps as Languages
 
