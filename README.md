@@ -59,7 +59,7 @@ $ ( name, ...rest )
 #### Parameters
 
 - `name` <sub>Optional</sub>
-  - : The name of the service to call. Strings are trimmed; numbers are used as given. An omitted name, or an empty/whitespace‑only string, selects the default service `$`.
+  - : The name of the service to call. Strings are trimmed; numbers are used as given. An omitted name, an explicit `undefined`, or an empty/whitespace‑only string selects the default service `$`. `undefined` is the only non‑string, non‑number value accepted as a name, because it stands for an absent one; every other non‑string, non‑number value, `null` included, is a `TypeError`.
 - `rest` <sub>Optional</sub>
   - : Any further arguments. They are forwarded to the service, or consumed as the next name when the service is a sub‑manifest.
 
@@ -70,7 +70,7 @@ Whatever the resolved service returns — see [Service resolution](#service-reso
 #### Exceptions
 
 - `TypeError`
-  - : Thrown if `name` is neither a string nor a number, for instance an array, an object, a boolean, or `null`.
+  - : Thrown if `name` is neither a string, a number, nor `undefined`, for instance an array, an object, a boolean, or `null`.
 - `ReferenceError`
   - : Thrown if the service is missing and the manifest has no function `$` to fall back on. The message quotes the full path of the call, for instance `'user create' service is missing`.
 
@@ -227,6 +227,14 @@ app .engine ( 'hello' );        // 'hello'
 app .engine ( 'bye', 1, 2 );    // "no 'bye' here, at 'bye'"
 ```
 
+An explicit `undefined` name is the same as an omitted one — it names nothing, so it is dropped and the arguments after it reach `$` untouched — while `null` is not a name at all:
+
+```js
+app .engine ( undefined, 1 );   // "no '1' here, at ''" — `$` is called with `1`
+app .engine ( '', 1 );          // same call
+app .engine ( null, 1 );        // TypeError: service name must be a string or a number
+```
+
 Without a function `$`, the same call throws:
 
 ```js
@@ -261,6 +269,7 @@ Methods defined this way have no `prototype` property, so they are called, never
 - The engine of a sub‑app is reachable from the parent only through calls; sub‑apps are created lazily on first use and reused afterwards, as long as the sub‑manifest object stays the same.
 - Replacing a sub‑manifest with a new object creates a new sub‑app on the next call, which makes hot‑swapping a branch of the language possible.
 - Numbers are valid names, so `$ ( 'item', 0 )` resolves `$0` inside the `$item` sub‑manifest.
+- `undefined` means "no name given" and is accepted anywhere a name is expected, including inside a sub‑app; `null` is rejected with a `TypeError`.
 
 ## Author
 
