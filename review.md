@@ -21,6 +21,22 @@ app .engine ( 2 ) ; // any `context .$ ( ... )` call from there reports a path o
 
 So numeric service names — explicitly supported by the README — corrupt the path carried by `context.$`.
 
+Never build a `Path` by spreading into its constructor. Create an empty one and push the names into it, so the `new Array ( length )` overload can never be reached:
+
+```js
+static #path ( names = [] ) {
+
+const path = new App .#Path;
+
+path .push ( ... names );
+
+return path;
+
+};
+```
+
+Then `App .#path ( path )` replaces `new App .#Path ( ... path )` everywhere, and a single numeric name yields a one-element path as expected.
+
 ### 2. The path array is shared and mutated — high
 
 `#processor` does `path .push ( name )` on the array it received. `context.$` is bound to **one** `Path` instance, so every call made through the same context keeps pushing onto it:
