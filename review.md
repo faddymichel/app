@@ -38,7 +38,10 @@ It will not catch longer cycles, but it kills the self-referential one and saves
 ### 2. Classes as services fail cryptically — *low severity*
 
 `typeof class {} === 'function'`, so a class service is reached by `service .call ( ... )` and throws `TypeError: Class constructor cannot be invoked without new`. Either document it, or detect it and throw a message that names the service.
+
 The cheapest reliable test is the `prototype` property descriptor: a class always owns a non-writable `prototype`, while an ordinary function's `prototype` is writable and arrow functions, methods and bound functions own none at all.
+
+It is worth saying why the obvious identity test is not the one to use. `service === service .prototype .constructor` does hold for a class by default — but it holds for an ordinary function just as much, so it separates nothing; it throws on arrow functions, methods and bound functions, which own no `prototype` at all; and `constructor` is writable and configurable on a class prototype, so a single assignment falsifies it. The descriptor test below has none of those weaknesses.
 
 ```js
 const isClass = service =>
