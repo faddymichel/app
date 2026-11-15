@@ -1,24 +1,6 @@
-// Fixes applied to this file:
-//
-// 1. 'path .concat ( name )' created a new array and discarded it, so 'path'
-//    stayed empty forever: sub-manifest calls lost their trace and the final
-//    ReferenceError always reported an empty service name. It is now
-//    'path .push ( name )', which is the mutating call that was intended.
-//
-// 2. Symbol service names were used as-is, so two equivalent but distinct
-//    symbols (different modules/realms) never matched the same service.
-//    Symbol names are now normalised through 'Symbol .for', the same way
-//    string and number names are merged with the '$' prefix.
-
 export default class App {
 
-static main = Symbol .for ( 'app/main' );
-
-static HelloManifest = class HelloManifest {
-
-[ App .main ] ( ... argv ) { return `Hello ${ argv .length ? argv .join ( ' ' ) : "World" }!` };
-
-};
+static HelloManifest = class HelloManifest { $ ( ... argv ) { return `Hello ${ argv .length ? argv .join ( ' ' ) : "World" }!` } };
 
 // manifest is user defined
 constructor ( manifest = new App .HelloManifest ) {
@@ -45,30 +27,29 @@ const path = argv [ 0 ] instanceof App .#Path ? argv .shift () : new App .#Path;
 let [ name, ... rest ] = argv;
 const manifest = this .#manifest;
 
-if ( ! argv .length )
-name = App .main;
+// without a name, the main service 'manifest .$' is requested
+// string and number names merge safely into the '$' prefixed key
+
+let key = '$';
+
+if ( argv .length )
 
 switch ( typeof name ) {
 
-case 'symbol':
 case 'string':
 case 'number':
 
-if ( name !== App .main )
 path .push ( name );
+key += name;
 
 break;
 
-default: throw new TypeError ( 'service name must be a symbol, a string or a number. Provided is ' + String ( name ) );
+default: throw new TypeError ( 'service name must be a string or a number. Provided is ' + String ( name ) );
 
 };
 
-// string and number names merge safely
-// symbol names only merge safely once they are registered, so normalise them here
-if ( typeof name === 'symbol' && Symbol .keyFor ( name ) === undefined )
-name = Symbol .for ( name .description ?? '' );
-
-const key = typeof name === 'symbol' ? name : '$' + name;
+else
+rest = [];
 
 // both owned and Inherited properties are treated as services
 
@@ -110,8 +91,8 @@ return subapp .main ( path, ... rest );
 // Service whose value is undefined or null is treated as missing
 // in this case the main service is provided with full argv to be fully free on how to operate this call
 
-if ( typeof manifest [ App .main ] === 'function' )
-return this .main ( path, App .main, ... argv );
+if ( key !== '$' && typeof manifest .$ === 'function' )
+return manifest .$ ( ... argv );
 
 throw new ReferenceError ( `'${ path .map ( name => String ( name ) ) .join ( ' ' ) }' service is missing` );
 
