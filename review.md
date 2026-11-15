@@ -1,146 +1,91 @@
 # Review — `App`
 
-*Reviewed: `index.js` (the whole implementation) and `README.md`.*
+*Reviewed: `index.js` (engine) and `README.md` (documentation).*
 
-## Verdict
+## Summary
 
-The idea is sharp and the implementation is small enough to hold in one's head: a manifest of `$`‑prefixed properties, one bound engine per app, lazy and cached sub‑apps, and a routing table driven by `typeof`. The `$` prefix neatly sidesteps `__proto__`/`constructor` style name attacks, and the private `Path` marker class is a genuinely clever way to pass hidden state through a public function without letting callers forge it.
+The design is small, sharp and coherent: one private processor bound once per app, a `$` prefix that makes the manifest a closed vocabulary, lazy and cached sub‑apps, and a private `Path` class used as an unforgeable continuation token. Resolution rules are regular enough to be held in the head, and the documentation reads like a spec rather than a tour.
 
-What follows is ordered by how much it matters, not by where it appears in the file.
+One real bug, one infinite‑recursion trap, and a handful of smaller points follow.
 
-## 1. Correctness and semantics
+## Bugs
 
-### 1.1 `path` is relative, not absolute — and it silently changes meaning
-
-This is the one real semantic wrinkle.
-
-When a call descends from the parent, the sub‑app is handed the live path, so the service sees the full route:
+### 1. `new App .#Path ( ... path )` breaks on a single numeric name — *high*
 
 ```js
-$ ( 'user', 'create' );   // path === [ 'user', 'create' ]
+$: this .engine .bind ( new App .#Path ( ... path ) ),
 ```
 
-But when a service re‑enters through its own context, `context.$` is the *sub‑app's* engine, which starts a fresh path:
+`Path` extends `Array`, so spreading a one‑element path into its constructor hits the `Array ( length )` overload:
 
 ```js
-$create: ( { $ } ) => $ ( 'check' )   // inside that call, path === [ 'check' ], not [ 'user', 'check' ]
+const app = new App ( { $3: ( { $, path } ) => path } );
+
+app .engine ( 3 );     // context path is [ <3 empty items> ], not [ 3 ]
 ```
 
-So `path` means "route from the root" or "route from this app" depending on who called, and a service cannot tell which. Either document it as *path within the current app*, or make it stable. The cheapest way to make it stable is to hand each service an engine that remembers where it stands:
+and a name that is not a valid array length throws before the service is even entered:
 
 ```js
-const here = [ ... path ];
-
-const context = {
-
-$: ( ... argv ) => this .#processor ( App .#Path .from ( here ), ... argv ),
-path: here
-
-};
+new App ( { $NaN: () => 1 } ) .engine ( NaN );    // RangeError: Invalid array length
+new App ( { '$-1': () => 1 } ) .engine ( -1 );    // RangeError: Invalid array length
+new App ( { '$1.5': () => 1 } ) .engine ( 1.5 );  // RangeError: Invalid array length
 ```
 
-(`Path.from` needs `Symbol.species` left alone or an explicit `new`, since species is `Array` here.)
+This contradicts the README, which promises that `NaN` names `$NaN` and that numbers are legal names everywhere. It only shows up when the *whole* path is a single number, which is exactly why it would survive a casual test suite.
 
-### 1.2 A frozen function silently becomes a class
-
-Class detection is `Object.getOwnPropertyDescriptor ( service, 'prototype' ) ?.writable === false`. That is the right test for `class` declarations, and correctly calls arrows, bound functions, methods and generators. It also means:
+Fix — build the copy without the length overload:
 
 ```js
-const service = function ( context ) { return 1 };
-
-Object .freeze ( service );   // now constructed with `new`
+$: this .engine .bind ( App .#Path .from ( path ) ),
 ```
 
-Freezing a function — a reasonable thing to do to a service — flips its calling convention and the first argument it receives. Worth a line in the README under the class row, since the failure is silent (`new` on a plain function returns an object, not `1`).
+`Array.from` constructs with no arguments and then fills, so the subclass is preserved and the single‑number case is safe.
 
-### 1.3 The `TypeError` for a bad name can throw a different error
+### 2. A manifest whose `$` is itself loops forever — *medium*
 
 ```js
-throw new TypeError ( 'service name must be a string or a number. Provided is ' + String ( name ) );
+const manifest = {};
+
+manifest .$ = manifest;
+
+new App ( manifest ) .engine ();   // RangeError: Maximum call stack size exceeded
 ```
 
-`String ( name )` throws "Cannot convert object to primitive value" for `Object.create ( null )`, and for any object with a hostile `toString`/`Symbol.toPrimitive`. The diagnostic path should never be the thing that blows up:
+`service === manifest` short‑circuits the spawn and re‑enters `this .engine ( path, ... rest )`; with an empty `rest` the next call resolves `$` again, unchanged. The README advertises the self‑referential manifest as a feature ("the app routes the call back into itself") without noting that the default service is the one case where it cannot terminate. Either reject `service === manifest` when `name === ''`, or document the hazard.
 
-```js
-throw new TypeError ( `service name must be a string or a number. Provided is of type ${ typeof name }` );
-```
+### 3. The `$` probe can disagree with the `$` that is used — *low*
 
-### 1.4 Number names round‑trip through string coercion
+The fallback checks `typeof manifest .$ === 'function'` and then re‑enters the processor, which reads `$` a second time. For a getter or a `Proxy` manifest the two reads can return different values: an object on the second read is routed as a sub‑manifest, a primitive is returned as is, and `undefined` throws a `ReferenceError` whose path now ends in an extra empty segment. The README warns that the trap runs twice, but not that the two results are not reconciled.
 
-`'$' + name` means `$ ( 'item', 1e21 )` looks up `$1e+21`, `-0` looks up `$0`, and `NaN` looks up `$NaN`. All defensible, none documented. A sentence in the README ("numbers are used as given and then coerced to a string, exactly as a property key would be") closes the gap.
+## Design notes
 
-### 1.5 Invalid names cannot be caught by `$`
+- **Internal calls go through the public API.** The processor re‑enters via `this .engine` and spawns via `this .spawn`. A subclass that overrides either one is handed the private `Path` instance as a first argument — a leak of the token the design otherwise guards well, and a way to break routing by accident. Using `this .#engine` for the internal hops would keep the protocol private while leaving `spawn` as the documented extension point.
+- **Context cost.** Every function service pays for an object literal, a `bind` and an `Object .freeze`, whether or not it reads the context. Lazy getters on a frozen object (`get $ ()`, `get path ()`) would keep the contract and drop the cost for the common `( context, a, b ) => a + b` shape.
+- **`path` keeps raw numbers.** The key is coerced (`'$' + -0` → `'$0'`) but `path` holds `-0`, so `context .path` and the key can disagree for `-0`, `1e21` or `NaN`. Pushing `String ( name )` would make `path` exactly the list of resolved names.
+- **`undefined` swallows the rest.** `$ ( undefined, 'add', 2, 3 )` does not route to `add`; it calls `$` with `( 'add', 2, 3 )`. That follows from the rules as written, but it is the one place where an accidental `undefined` silently changes the meaning of a call instead of failing.
+- **No introspection.** There is no way to ask an app which services it answers, which makes help text, completion and dispatch tables impossible to build from the outside. A `services` getter over `$`‑prefixed keys (owned and inherited) would fit the spirit of the thing — though it cannot work for a `Proxy` manifest.
 
-A missing service falls back to `$`, but a *badly typed* name throws before any fallback is considered. That asymmetry is fine, but a reader of the README's "catches calls to missing services" paragraph will not expect it. Say so explicitly.
+## Documentation notes
 
-### 1.6 Things I checked and that hold
+- The exceptions list for `engine` should mention the `RangeError` (until bug 1 is fixed) and the recursion of bug 2.
+- Worth stating explicitly that `context .manifest` is the live manifest, not a copy: the context is frozen, what it points at is not.
+- Worth stating that a sub‑app is cached per parent app, so the same sub‑manifest reached under two different names shares one sub‑app — harmless, since the path travels with the call, but surprising to a reader of `spawn`.
+- `boolean` services are returned as is, so `$ready: false` is a valid service, while `$ready: null` is "missing". The table says it; a sentence under *Service resolution* would make the `null`/`false` asymmetry hard to miss.
 
-- The strict comparisons in `name !== ''` are load‑bearing: with `!=`, the name `0` would be swallowed as the default service. Good.
-- The fallback `this .engine ( path, '', ... argv )` cannot recurse forever: the re‑entry name is `''`, so nothing is pushed onto `path` and `$` either resolves to a function or the `ReferenceError` is thrown.
-- `service === manifest ? this : ...` keeps a self‑referencing manifest from spawning a tower of apps.
-- `[ ... path ]` always yields a plain `Array` regardless of species, so no `Path` instance ever leaks to user code; `Symbol.species` covers the internal `.map` in the error message. Belt and braces, and cheap.
-- Field initialisers (`#engine`, `#cache`) run before the constructor body, but neither reads `#manifest`, so the ordering is safe.
+## Nitpicks
 
-## 2. Design
+- `subapp = this .spawn ( service )` is missing its semicolon; ASI saves it, but it is the only statement in the file without one.
+- `let [ name, ... rest ] = argv` allocates a second array on every call and on every hop; `argv .slice ( 1 )` after the type check would do the same work once the name is known to be valid.
+- The bound engine reports as `bound #processor` in stack traces; a named wrapper would read better in errors from user code.
 
-### 2.1 The context is thin for arrow services
+## Suggested tests
 
-An ordinary function reaches the manifest through `this`; a class gets it as an explicit argument; an **arrow** function gets neither. Since arrows are the most idiomatic way to write a short service, the context should carry the manifest too:
-
-```js
-const context = { $: this .engine, manifest, path: [ ... path ] };
-```
-
-That also makes the class and function signatures tell the same story.
-
-### 2.2 `spawn` is unguarded
-
-If an override returns something that is not an `App`, the failure surfaces as `subapp.engine is not a function` several frames away from the mistake. One check pays for itself:
-
-```js
-const subapp = this .spawn ( service );
-
-if ( ! ( subapp instanceof App ) )
-throw new TypeError ( 'spawn must return an App' );
-```
-
-### 2.3 Getters and proxies are an undocumented feature
-
-`manifest [ key ]` means a manifest can expose **dynamic services** through getters, and a `Proxy` manifest can implement a catch‑all far more precisely than `$`. That is a strength of the design and deserves a short README section. The caveat belongs with it: the getter runs on *every* resolution, including the `typeof manifest .$ === 'function'` probe, so it must stay cheap and side‑effect free.
-
-### 2.4 No introspection
-
-There is no way to ask an app what it answers to. For a project that frames itself as "apps as languages", something like a read‑only list of service names would help tooling, REPLs and error messages ("did you mean…"). Not urgent, but it is the first thing a user will miss.
-
-## 3. Small things in `index.js`
-
-- `let key = '$' + name;` is never reassigned — `const`.
-- `argv .length &&` is redundant: an empty `argv` always yields `name === undefined`, which the next test already rejects.
-- The local `process` shadows Node's global `process` inside that block. Rename it to `context`, which is also the word the README uses.
-- `path .map ( name => String ( name ) )` can be `path .map ( String )` — `String` ignores the index argument — though keeping the arrow is defensible as a habit.
-- Consider `Object.freeze` on the context object so a service cannot quietly mutate what its siblings receive.
-
-## 4. Documentation
-
-The README is unusually good: the resolution table is the right shape, and the `undefined` vs `null` vs `''` examples are exactly the ones a user trips over. I verified every example against the implementation and they all produce the stated results. Gaps to close, all of them additive:
-
-- `path` is relative to the app that handled the call (§1.1).
-- freezing a function service turns it into a constructed one (§1.2).
-- an invalid name throws before `$` is consulted (§1.5).
-- the unresolved name is already in `path` when `$` catches the call.
-- numbers are coerced to property keys (§1.4).
-- getters and `Proxy` manifests (§2.3).
-
-## 5. Repository
-
-There is no `package.json`, no test suite and no type declarations. For a library whose whole contract is "which of these five `typeof` branches do I land in", a table‑driven test file would be short and would pin every edge case listed above. A hand‑written `index.d.ts` — or JSDoc generics — would also let editors show the context argument, which is the least discoverable part of the API.
-
-## 6. Priority
-
-1. Decide and document what `path` means (§1.1).
-2. Fix the `String ( name )` hazard in the `TypeError` (§1.3).
-3. Add `manifest` to the context (§2.1).
-4. Document the frozen‑function gotcha and the getter/proxy capability (§1.2, §2.3).
-5. Tests, `package.json`, types (§5).
-
-Nothing here is a defect that breaks a documented use; the implementation does what the README promises. The findings are about the edges where behaviour is surprising or silent.
+1. `$ ( 3 )`, `$ ( NaN )`, `$ ( -1 )`, `$ ( 1.5 )` on function and class services — covers bug 1.
+2. `context .path` after a single numeric name, and after `context .$` re‑entry.
+3. A manifest with `$` pointing at itself — covers bug 2.
+4. A getter `$` that returns a function once and `undefined` afterwards — covers bug 3.
+5. `$ ( null )`, `$ ( true )`, `$ ( Symbol () )`, `$ ( [] )` — the name `TypeError` must win over the `$` fallback.
+6. A frozen plain function service — must be constructed, per the documented rule.
+7. A sub‑manifest replaced between two calls — must spawn a new sub‑app.
+8. `spawn` overridden to return a non‑`App` — `TypeError` at the call site.
