@@ -1,37 +1,37 @@
-// What's blocking this code: the stray ';' right after the 'switch' block inside '#main'.
-// 'if ( ... ) switch ( ... ) { ... };' closes the 'if' with that empty statement,
-// so the 'else' below it has no 'if' left to attach to and the whole module dies
-// at parse time with 'SyntaxError: Unexpected token else'.
-// Fix: drop that semicolon, a statement body of an 'if'/'else' never needs one.
-// (Side note, not a blocker: 'spawn' hardcodes 'new App ( manifest )', so subclasses
-// spawn plain App sub-apps instead of instances of themselves.)
+// App
+// for developing Apps as Languages
+
+// Faddy Michel <faddymichel@gmail.com> (https://github.com/faddymichel)
 
 export default class App {
 
-static HelloManifest = class HelloManifest { $ ( ... argv ) { return `Hello ${ argv .length ? argv .join ( ' ' ) : "World" }!` } };
+#manifest;
 
-// manifest is user defined
-constructor ( manifest = new App .HelloManifest ) {
+constructor ( manifest ) {
 
-if ( manifest === null || typeof manifest !== 'object' ) throw new TypeError ( 'manifest must be a non-function object of any class' );
+// User provides App constructor with a manifest a non-function/non-null object of any class
+// a manifest holds the services provided by this app whether by ownership or inheritance
+
+if ( manifest === null || typeof manifest !== 'object' )
+throw new TypeError ( 'manifest must be a non-function object of any class' );
 
 this .#manifest = manifest;
 
-// 'this .main' is non-writable/non-enumerable/non-configurable
-Object .defineProperty ( this, 'main', { value: this .#main .bind ( this ) } );
-
 };
 
-#manifest;
+#engine = this .#processor .bind ( this );
+
+get engine () { return this .#engine };
+
 #cache = new WeakMap;
 
-static #Path = class Path extends Array {};
+static #Path = class Path extends Array { static get [ Symbol .species ] () { return Array } };
 
-spawn ( manifest ) { return new App ( manifest ) };
-
-#main ( ... argv ) {
+#processor ( ... argv ) {
 
 const manifest = this .#manifest;
+
+// processor path is private to it and cannot be forged
 const path = argv [ 0 ] instanceof App .#Path ? argv .shift () : new App .#Path;
 
 let [ name, ... rest ] = argv;
@@ -39,7 +39,7 @@ let [ name, ... rest ] = argv;
 if ( typeof name === 'string' )
 name = name .trim ();
 
-if ( argv .length && name !== '' )
+if ( argv .length && name !== '' && name !== undefined ) {
 
 switch ( typeof name ) {
 
@@ -54,6 +54,8 @@ default: throw new TypeError ( 'service name must be a string or a number. Provi
 
 }
 
+}
+
 else
 name = '';
 
@@ -65,6 +67,8 @@ const service = manifest [ key ];
 
 switch ( typeof service ) {
 
+// primitive service is returned as is
+
 case 'boolean':
 case 'number':
 case 'bigint':
@@ -75,22 +79,38 @@ return service;
 
 // function services are never treated as sub-manifests
 
-case 'function':
+case 'function': {
 
-return service .call ( manifest, ... rest );
+// a class service — a function whose `prototype` cannot be written — is constructed with `new`
+// since `this` cannot be bound on a construct call, the manifest is handed over as an explicit first argument
+
+const process = {
+
+$: this .engine,
+path: [ ... path ]
+
+};
+
+if ( Object .getOwnPropertyDescriptor ( service, 'prototype' ) ?.writable === false )
+return new service ( manifest, process, ... rest );
+
+return service .call ( manifest, process, ... rest );
+
+};
+
+// non-function/non-null object service is manifest of inner subapp
 
 case 'object': {
 
 if ( service === null )
 break;
 
-let subapp = this .#cache .get ( service );
+let subapp = service === manifest ? this : this .#cache .get ( service );
 
 if ( ! subapp )
-// classes that extends App should pay attention to signature of this App class constructor and how it's called here
 this .#cache .set ( service, subapp = this .spawn ( service ) );
 
-return subapp .main ( path, ... rest );
+return subapp .engine ( path, ... rest );
 
 };
 
@@ -99,11 +119,15 @@ return subapp .main ( path, ... rest );
 // Service whose value is undefined or null is treated as missing
 // in this case the main service is provided with full argv to be fully free on how to operate this call
 
-if ( key !== '$' && typeof manifest .$ === 'function' )
-return manifest .$ ( ... argv );
+if ( typeof manifest .$ === 'function' )
+return this .engine ( path, '', ... argv );
 
 throw new ReferenceError ( `'${ path .map ( name => String ( name ) ) .join ( ' ' ) }' service is missing` );
 
 };
+
+// classes that extends `App` should override `App .prototype .spawn ( manifest )` so that new subapps can be constructed using `App` subclasse constructor with the desired function signature
+
+spawn ( manifest ) { return new App ( manifest ) };
 
 };

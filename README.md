@@ -115,14 +115,17 @@ The engine reads `manifest [ '$' + name ]` and behaves according to its type.
 | --- | --- |
 | `boolean`, `number`, `bigint`, `string`, `symbol` | Returned as is. |
 | `function` | Called with `this` set to the manifest, the [call context](#the-call-context) as first argument, then the remaining arguments. |
+| `function` whose `prototype` cannot be written — a class | Constructed with `new`, receiving the manifest as first argument, the [call context](#the-call-context) as second, then the remaining arguments. The new instance is the result of the call. |
 | `object` (non‑`null`) | Treated as a sub‑manifest. A sub‑app is spawned — and cached, one per object, in a `WeakMap` — then the call continues inside it with the remaining arguments, the next of which becomes the next name. |
 | `undefined`, `null`, missing | The call is handed over to the default service `$` if it is a function, with the **whole original argument list** including the unresolved name. Otherwise a `ReferenceError` is thrown. |
 
 Functions are never treated as sub‑manifests, so a service that is a function always ends the routing.
 
+A class is told apart by a `prototype` property that is not writable, which is the case of every `class` declaration and expression. Since `this` cannot be bound on a construct call, the manifest is handed over to the class as an explicit first argument.
+
 ## The call context
 
-Every function service receives, as its first argument, an object describing the call:
+Every function service receives an object describing the call — as its first argument for an ordinary function, as its second argument for a class, which takes the manifest first:
 
 - `$`
   - : The engine of the app the service belongs to, so a service can call its siblings or re‑enter the app.
@@ -175,6 +178,36 @@ $ ( 'math', 'multiply', 2, 3 );        // 6
 $ ( 'math', 'negative', 'of', 7 );     // -7
 ```
 
+### A class as a service
+
+A class service is constructed, not called, so a call can build an object of the language.
+
+```js
+const app = new App ( {
+
+$title: 'greeter',
+
+$greeting: class {
+
+constructor ( manifest, { path }, name ) {
+
+this .from = manifest .$title;
+this .path = path .join ( ' ' );
+this .text = `hello ${ name }`;
+
+};
+
+}
+
+} );
+
+const greeting = app .engine ( 'greeting', 'Ada' );
+
+greeting .text;   // 'hello Ada'
+greeting .from;   // 'greeter'
+greeting .path;   // 'greeting'
+```
+
 ### The default service
 
 The default service answers calls with no name, and catches calls to missing services with their full argument list.
@@ -220,6 +253,8 @@ const $ = new App ( new Store ) .engine;
 $ ( 'set', 'a', 1 );   // 1
 $ ( 'get', 'a' );      // 1
 ```
+
+Methods defined this way have no `prototype` property, so they are called, never constructed.
 
 ## Notes
 
