@@ -1,3 +1,11 @@
+// What's blocking this code: the stray ';' right after the 'switch' block inside '#main'.
+// 'if ( ... ) switch ( ... ) { ... };' closes the 'if' with that empty statement,
+// so the 'else' below it has no 'if' left to attach to and the whole module dies
+// at parse time with 'SyntaxError: Unexpected token else'.
+// Fix: drop that semicolon, a statement body of an 'if'/'else' never needs one.
+// (Side note, not a blocker: 'spawn' hardcodes 'new App ( manifest )', so subclasses
+// spawn plain App sub-apps instead of instances of themselves.)
+
 export default class App {
 
 static HelloManifest = class HelloManifest { $ ( ... argv ) { return `Hello ${ argv .length ? argv .join ( ' ' ) : "World" }!` } };
@@ -23,16 +31,15 @@ spawn ( manifest ) { return new App ( manifest ) };
 
 #main ( ... argv ) {
 
-const path = argv [ 0 ] instanceof App .#Path ? argv .shift () : new App .#Path;
-let [ name, ... rest ] = argv;
 const manifest = this .#manifest;
+const path = argv [ 0 ] instanceof App .#Path ? argv .shift () : new App .#Path;
 
-// without a name, the main service 'manifest .$' is requested
-// string and number names merge safely into the '$' prefixed key
+let [ name, ... rest ] = argv;
 
-let key = '$';
+if ( typeof name === 'string' )
+name = name .trim ();
 
-if ( argv .length )
+if ( argv .length && name !== '' )
 
 switch ( typeof name ) {
 
@@ -40,16 +47,17 @@ case 'string':
 case 'number':
 
 path .push ( name );
-key += name;
 
 break;
 
 default: throw new TypeError ( 'service name must be a string or a number. Provided is ' + String ( name ) );
 
-};
+}
 
 else
-rest = [];
+name = '';
+
+let key = '$' + name;
 
 // both owned and Inherited properties are treated as services
 
