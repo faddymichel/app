@@ -88,14 +88,42 @@ path: [ ... path ]
 
 } );
 
-// a class service — a function whose `prototype` cannot be written — is constructed with `new`
-// since `this` cannot be bound on a construct call, the manifest is handed over as an explicit first argument
-// any other function is not a valid service
+// a class must be constructed while a plain function must be called
+// class detection is not reliable so both forms are attempted
+// and only a rejection of the form itself falls back to the other one
 
-if ( Object .getOwnPropertyDescriptor ( service, 'prototype' ) ?.writable !== false )
-throw new TypeError ( `'${ App .#path ( path ) .concat ( name === '' ? [] : [ name ] ) .map ( String ) .join ( ' ' ) }' service must be a class. Provided is a plain function` );
+const source = Function .prototype .toString .call ( service );
 
+if (
+
+Object .getOwnPropertyDescriptor ( service, 'prototype' ) ?.writable === false
+|| /^\s*class[\s{]/ .test ( source )
+
+) {
+
+try { return new service ( context, ... rest ) }
+
+catch ( error ) {
+
+if ( error instanceof TypeError && /is not a constructor/ .test ( error .message ) )
+throw new TypeError ( `'${ [ ... path, name ] .filter ( name => name !== '' ) .join ( ' ' ) }' service cannot be constructed` );
+
+throw error;
+
+};
+
+};
+
+try { return service .call ( manifest, context, ... rest ) }
+
+catch ( error ) {
+
+if ( error instanceof TypeError && /without 'new'|requires 'new'/ .test ( error .message ) )
 return new service ( context, ... rest );
+
+throw error;
+
+};
 
 };
 
