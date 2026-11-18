@@ -1,33 +1,3 @@
-// Blockers
-
-// 1. `engine` is a dead extension point: every nested call goes through the private
-//    `#processor` — `#engine` binds it once in a field initializer and the subapp branch
-//    calls `subapp .#processor ( ... )` directly — so a subclass overriding `engine`
-//    is silently bypassed for everything but the very first call. `spawn` is the only
-//    hook that actually runs.
-
-// 2. The missing-service fallback lies about the path: the unresolved name is already
-//    pushed onto `path` before `manifest .$` is reached, and the same name is then
-//    passed again at the head of `argv`. The main service receives it twice and sees a
-//    path pointing at a service that was never resolved — the same path is what the
-//    ReferenceError message is built from.
-
-// 3. Class detection is a guess: `Object .getOwnPropertyDescriptor ( service, 'prototype' ) ?.writable === false`
-//    is true for any frozen plain function (constructed with `new`, wrongly) and false
-//    for bound or proxied classes and for anything without an own `prototype`
-//    (called without `new`, which throws).
-
-// 4. Lookup walks the prototype chain, so the `$` namespace is injectable: anything
-//    that lands on a shared base class — or on `Object .prototype` — becomes a service
-//    of every manifest that does not own that key.
-
-// 5. `#cache` is per parent instance, so the same sub-manifest reached from two parents
-//    spawns two subapps with two caches, and nothing bounds recursion: a manifest graph
-//    with a cycle of `$` main services recurses until the stack dies.
-
-// 6. `context` is frozen but `manifest` is handed over raw, so any service can rewrite
-//    the whole app's service table — including the subapps already cached against it.
-
 // App
 // for developing Apps as Languages
 
@@ -83,29 +53,11 @@ let [ name, ... rest ] = argv;
 if ( typeof name === 'string' )
 name = name .trim ();
 
-if ( argv .length && name !== '' && name !== undefined ) {
-
-switch ( typeof name ) {
-
-case 'string':
-case 'number':
-
-path .push ( name );
-
-break;
-
-default:
-
-throw new TypeError ( `service name must be a string or a number. Provided is of type ${ typeof name }` );
-
-}
-
-}
-
-else
+if ( ! argv .length || name === undefined )
 name = '';
 
-// numbers are used as given and then coerced to a string, exactly as a property key would be
+if ( typeof name !== 'string' )
+throw new TypeError ( `service name must be a string. Provided is of type ${ typeof name }` );
 
 const key = '$' + name;
 
@@ -129,21 +81,21 @@ return service;
 
 case 'function': {
 
-// a class service — a function whose `prototype` cannot be written — is constructed with `new`
-// since `this` cannot be bound on a construct call, the manifest is handed over as an explicit first argument
-
 const context = Object .freeze ( {
 
-$: this .#processor .bind ( this, App .#path ( path ) ),
-manifest,
+$: this .engine .bind ( this, App .#path ( path ) ),
 path: [ ... path ]
 
 } );
 
-if ( Object .getOwnPropertyDescriptor ( service, 'prototype' ) ?.writable === false )
-return new service ( manifest, context, ... rest );
+// a class service — a function whose `prototype` cannot be written — is constructed with `new`
+// since `this` cannot be bound on a construct call, the manifest is handed over as an explicit first argument
+// any other function is not a valid service
 
-return service .call ( manifest, context, ... rest );
+if ( Object .getOwnPropertyDescriptor ( service, 'prototype' ) ?.writable !== false )
+throw new TypeError ( `'${ App .#path ( path ) .concat ( name === '' ? [] : [ name ] ) .map ( String ) .join ( ' ' ) }' service must be a class. Provided is a plain function` );
+
+return new service ( context, ... rest );
 
 };
 
@@ -167,9 +119,10 @@ this .#cache .set ( service, subapp );
 
 };
 
-// private methods are class-scoped, so the path token cannot be intercepted by an overridden `engine`
+if ( name !== '' )
+path .push ( name );
 
-return subapp .#processor ( path, ... rest );
+return subapp .engine ( path, ... rest );
 
 };
 
@@ -179,7 +132,7 @@ return subapp .#processor ( path, ... rest );
 // in this case the main service is provided with full argv to be fully free on how to operate this call
 
 if ( typeof manifest .$ === 'function' )
-return this .#processor ( path, '', ... argv );
+return engine ( path, '', ... argv );
 
 throw new ReferenceError ( `'${ path .map ( String ) .join ( ' ' ) }' service is missing` );
 
