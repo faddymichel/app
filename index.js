@@ -160,7 +160,7 @@ return subapp .engine ( path, ... rest );
 // in this case the main service is provided with full argv to be fully free on how to operate this call
 
 if ( typeof manifest .$ === 'function' )
-return engine ( path, '', ... argv );
+return this .engine ( path, '', ... argv );
 
 throw new ReferenceError ( `'${ path .map ( String ) .join ( ' ' ) }' service is missing` );
 
