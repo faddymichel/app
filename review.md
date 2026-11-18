@@ -1,108 +1,116 @@
-# Review — `App`
+# Review of `App`
 
 ## Summary
 
-The idea is sharp and the implementation is small, readable and mostly consistent with the README. The `$`-prefix convention neatly avoids collisions with `Object.prototype`, the private `Path` token is a genuinely good way to make the travelled path unforgeable, and the `engine` getter returning a pre-bound function makes destructuring safe.
+The engine is small, readable and does one thing well: it turns a `$`‑prefixed object graph into a callable router. The two ideas that carry the whole design — the private `Path` class so a caller can never forge an ancestry, and the `WeakMap` of sub‑apps keyed by sub‑manifest so cyclic manifests terminate — are both sound and cheap.
 
-Two real bugs hide in the path handling. Everything else below is polish.
+What follows is ordered by how much it would hurt in production.
 
-## Bugs
+## What works well
 
-### 1. `new App .#Path ( ... path )` misbuilds a single-number path — high
+* **The `$` prefix is a real namespace.** `'__proto__'`, `'constructor'` and `'toString'` all become `'$__proto__'`, `'$constructor'`, `'$toString'`, so prototype keys can never be reached by accident and prototype pollution cannot turn into a callable service.
+* **Paths are unforgeable.** `#Path` is a private class, instances are only ever produced by `#path ()`, the path is re‑copied on entry, and `Symbol .species` makes `map` / `filter` / `slice` fall back to plain arrays so a derived value can never be mistaken for a path again. `context .path` is a fresh copy every call.
+* **Self‑reference is free.** `service === manifest ? this : cache .get ( service )` means `$ ( 'self', 'self', 'self', 'ping' )` costs nothing and allocates nothing.
+* **The manifest is read once per call.** `manifest [ key ]` is evaluated a single time, so a getter service cannot be observed twice in the normal path.
+* **`engine` is pre‑bound and read‑only**, which makes `const { engine } = app` the natural idiom instead of a footgun.
 
-`Path` extends `Array`, so spreading a one-element numeric path hits the `new Array ( length )` overload:
+## Issues
 
-```js
-const app = new App ( { $2: ( { path } ) => path } );
-
-app .engine ( 2 ); // context .path is [ 2 ] ✔ but the resolver bound in `context .$` got `new Path ( 2 )` — a 2-slot hole array
-app .engine ( 2 ) ; // any `context .$ ( ... )` call from there reports a path of [ undefined, undefined, ... ]
-```
-
-So numeric service names — explicitly supported by the README — corrupt the path carried by `context.$`.
-
-Never build a `Path` by spreading into its constructor. Create an empty one and push the names into it, so the `new Array ( length )` overload can never be reached:
+### 1. The “missing service” error does not name the missing service
 
 ```js
-static #path ( names = [] ) {
-
-const path = new App .#Path;
-
-path .push ( ... names );
-
-return path;
-
-};
+throw new ReferenceError ( `'${ path .map ( String ) .join ( ' ' ) }' service is missing` );
 ```
 
-Then `App .#path ( path )` replaces `new App .#Path ( ... path )` everywhere, and a single numeric name yields a one-element path as expected.
-
-### 2. The path array is shared and mutated — high
-
-`#processor` does `path .push ( name )` on the array it received. `context.$` is bound to **one** `Path` instance, so every call made through the same context keeps pushing onto it:
+`$ ( 'nope' )` at the root reports `'' service is missing`, and `$ ( 'math', 'nope' )` reports `'math' service is missing`. The one word the user needs — `nope` — is the one word that is dropped. The constructor error two branches above already does it right; reuse that shape:
 
 ```js
-const app = new App ( {
-
-$a: ( { $ } ) => [ $ ( 'b' ), $ ( 'c' ) ],
-$b: ( { path } ) => path .join ( ' ' ),
-$c: ( { path } ) => path .join ( ' ' )
-
-} );
-
-app .engine ( 'a' ); // [ 'a b', 'a b c' ] — expected [ 'a b', 'a c' ]
+throw new ReferenceError ( `'${ [ ... path, name ] .filter ( name => name !== '' ) .join ( ' ' ) }' service is missing` );
 ```
 
-The same aliasing leaks into subapps (`subapp .engine ( path, ... rest )` hands over the live array) and into the missing-service fallback.
+This changes the message for the root case from `''` to `'nope'`, so the assertion in `test.js` (`/'' service is missing|service is missing/`, `/'math' service is missing/`) has to be tightened at the same time — and tightening it is an improvement, the current regex passes on almost anything.
 
-### Suggested fix for both
-
-Never mutate an incoming path; rebuild it through a helper that cannot hit the `Array ( length )` overload:
+### 2. Class detection leans on engine‑specific error text
 
 ```js
-static #Path = class Path extends Array { static get [ Symbol .species ] () { return Array } };
-
-static #path ( names = [] ) {
-
-const path = new App .#Path;
-
-path .push ( ... names );
-
-return path;
-
-};
+if ( error instanceof TypeError && /without 'new'|requires 'new'/ .test ( error .message ) )
 ```
 
-then in `#processor`:
+Those are V8 wordings. SpiderMonkey says *class constructors must be invoked with 'new'* and JavaScriptCore says *Cannot call a class constructor without |new|* — neither matches, so on those engines the fallback rethrows instead of retrying. The same applies to `/is not a constructor/`.
+
+In practice the structural test (`prototype` non‑writable, or source starting with `class`) catches every real class, so the message matching only fires for exotic callables: bound classes, `Proxy`‑wrapped classes, `Reflect .construct` shims — exactly the cases where portability matters most. Either widen the test to something engine‑tolerant (`error instanceof TypeError && /\bnew\b|\|new\|/ .test ( error .message )`) or drop the text match and decide on structure alone, accepting that an undetectable class simply fails.
+
+### 3. The call‑then‑construct fallback can run a service twice
 
 ```js
-const path = App .#path ( argv [ 0 ] instanceof App .#Path ? argv .shift () : [] );
+try { return service .call ( manifest, context, ... rest ) }
+catch ( error ) { if ( … ) return new service ( context, ... rest ) }
 ```
 
-and in the context:
+The `try` wraps the *entire body* of the service, not just its invocation. A plain function that performs a side effect and then throws a `TypeError` mentioning `new` — say it instantiates something itself and gets that wrong — is re‑executed, side effect included. The same hazard exists in the class branch: a constructor that internally hits *is not a constructor* is reported as `'… service cannot be constructed'`, hiding the real bug.
+
+It cannot be fully fixed with `try` / `catch`, because the thrown value is the only signal. Narrowing helps a lot though: check `error .constructor === TypeError` and require the message to also mention the service name, or probe the form once with `Reflect .construct ( service, [], service )` in a guarded way and cache the verdict per function in a `WeakSet`, so the decision is made before any user code runs.
+
+### 4. `instanceof App` is not a brand check
 
 ```js
-$: this .#processor .bind ( this, App .#path ( path ) ),
+if ( ! ( subapp instanceof App ) ) throw new TypeError ( 'spawn must return an App' );
 ```
 
-With the copy done on entry, the bound resolver stays pinned to the path it was created with, which is exactly what the README promises.
+`Symbol .hasInstance` makes this trivially spoofable. Right after the guard, `subapp .engine ( path, ... rest )` goes through a public getter a subclass may override, so a hostile or merely careless `spawn` can return an object that passes the check and then does anything. Since `#manifest` is in scope, the honest test costs nothing:
 
-## Smaller issues
+```js
+if ( ! ( #manifest in subapp ) )
+throw new TypeError ( `'${ [ ... path, name ] .filter ( name => name !== '' ) .join ( ' ' ) }' spawn must return an App` );
 
-- **Overridable `engine` on the internal path.** Subapp forwarding and the missing-service fallback both go through the public `engine` getter, so a subclass that redefines `engine` breaks the private token protocol. Private methods are class-scoped, so `subapp .#processor ( path, ... rest )` and `this .#processor ( path, '', ... argv )` work on any `App` instance and cannot be intercepted.
-- **`manifest .$` is read twice.** Once as `manifest [ key ]` (when `name` is `''`) and once in `typeof manifest .$ === 'function'`, then a third time through the recursive call. With a getter-based manifest that is three invocations and three chances to disagree. Caching the value once would be cheaper and more predictable.
-- **Object main service is not a fallback.** If `$` is a sub-manifest rather than a function, an unknown name throws instead of being forwarded. Defensible, but it is an asymmetry worth stating in the README.
-- **Empty-path error message.** `app .engine ()` on a manifest without `$` throws `'' service is missing`. `'main' service is missing` (or a dedicated wording when `path .length === 0`) reads much better.
-- **Class detection edge cases.** The `prototype` descriptor test is a good heuristic, but a bound class or a `Proxy` over a class loses the own `prototype` property and is therefore `.call`ed, producing the raw `TypeError: Class constructor cannot be invoked without 'new'`. Worth either documenting or catching.
-- **Missing semicolon** after `subapp = this .spawn ( service )` — ASI saves it, but it is the only statement in the file without one.
-- **`spawn` default ignores the subclass.** `new App ( manifest )` rather than `new this .constructor ( manifest )` is a deliberate, documented choice; just make sure the README keeps shouting about it, since silently losing subclass behaviour in nested manifests is a classic trap.
+…
+
+return subapp .#engine ( path, ... rest );
+```
+
+Naming the path in that error would help too — today it says only `spawn must return an App`.
+
+### 5. Internal calls go through the public `engine` getter
+
+`#processor` uses `this .engine` for both `context .$` and the main‑service fallback. A subclass overriding `get engine` silently rewrites the semantics of every nested call, including ones it never sees. Use `this .#engine` internally and keep `engine` as the published surface.
+
+While there: `this .engine .bind ( this, path )` binds a `this` that is already bound and therefore ignored. `this .#engine .bind ( undefined, App .#path ( path ) )` says what it means.
+
+### 6. Only a *function* main service catches a miss
+
+```js
+if ( typeof manifest .$ === 'function' )
+return this .engine ( path, '', ... argv );
+```
+
+A manifest whose `$` is a sub‑manifest object — a perfectly legal service everywhere else — does not act as a fallback; the call throws instead. Either accept any non‑`null` `$` here, or state the restriction in the README. Note also that `manifest .$` is read twice (the `typeof` test, then the recursive lookup), so a getter can observe the probe.
+
+### 7. Extra arguments are silently swallowed
+
+`$ ( 'version', 1, 2 )` returns `'1.0.0'` and discards `1, 2`; `$ ( 'math', 'add', 2, 3, 4 )` discards `4` only because `add` ignores it. Dropping arguments on a *primitive* service is the one case where the user almost certainly made a mistake, and the engine is in a position to say so. Worth at least a line in the docs.
+
+## Smaller notes
+
+* `name` may only be a string. Symbols are rejected by the `typeof` guard even though `manifest [ '$' + symbol ]` would throw anyway — the error message (`service name must be a string. Provided is of type symbol`) is fine, but the README should say symbol‑named services are not supported.
+* Everything is synchronous. An `async` service simply returns its promise, and a promise can never be a sub‑manifest. That is a reasonable choice; say it out loud in the README so nobody expects `$ ( 'db', 'query' )` to await.
+* There is no introspection. A `* services ()` generator walking the prototype chain for `$`‑prefixed keys would make `$help` implementations trivial and costs about six lines.
+* The `WeakMap` value holds a strong reference to its own key (`subapp .#manifest === service`). Modern engines implement ephemerons so this does not leak, but it is worth a comment since it looks like a leak at a glance.
+* `path .push ( ... names )` spreads the whole path; fine at these sizes, but it is the only place with an argument‑count ceiling.
+
+## Test gaps
+
+The suite is well targeted — the numeric‑name case and the path‑copy case are exactly the right paranoid tests. Missing:
+
+* a plain `function Service () { … }` used as a service (the `call` path for something that *is* constructible), and an old‑style constructor that throws without `new`,
+* a bound class and a `Proxy` around a class, which are the only reasons the message matching exists,
+* nesting three levels deep, to prove `context .path` accumulates rather than resets,
+* `context .$` used from a sub‑app *after* that sub‑app has been cached, to prove the cached instance still receives the right path,
+* `$` as an object sub‑manifest (currently a miss, see issue 6),
+* a service that re‑enters the engine recursively, to prove the entry copy of the path really isolates calls,
+* `Symbol .hasInstance` faking an `App` out of `spawn` (currently passes the guard).
 
 ## Documentation nits
 
-- State that a whitespace-only name (`' '`) resolves to the main service, since trimming happens before the emptiness test.
-- Mention that `engine ( '', ... args )` drops the empty name and forwards only `args`, while the missing-service fallback keeps the unresolved name in `argv` — the asymmetry is correct but surprising.
-- `context.path` is a plain array copy and is **not** frozen, unlike the context itself; say so, or freeze it.
-
-## Missing
-
-There is no test file. The two bugs above are each a three-line test; a small suite covering names, kinds, nesting, fallback and path propagation would pin the contract the README already describes very precisely.
+* The README claims the fallback triggers on “a rejection of the form itself — and only of the form”. As written it triggers on *any* `TypeError` whose message happens to mention `new`, from anywhere inside the service. Soften the claim or fix the code.
+* The missing‑service section shows `'math' service is missing` as the message for an unresolved name; once issue 1 is fixed that example becomes `'math nope' service is missing`.
+* `package.json` ships no type declarations and has no `types` field. For a package this small an `index.d.ts` is half a page and makes the manifest shape self‑documenting.
