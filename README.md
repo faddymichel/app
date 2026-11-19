@@ -1,284 +1,207 @@
 # App
 
-The **`App`** class turns a plain object — a *manifest* — into a single callable function that resolves and runs *services* by name, including services that live in nested sub-manifests.
+`App` is a tiny engine that turns a plain manifest object into an app of nested services.
 
-A manifest is any non-`null`, non-function object of any class. Every property whose name starts with `$` is a service: a primitive is returned as is, a function is invoked, and an object is treated as the manifest of an inner sub-app.
+A manifest is any non-null, non-function object. Every property whose name starts with `$` is a **service**. Services are resolved by name through a single callable, the **engine**, and a service that is itself an object becomes a nested app, so a whole tree of services is described by one literal.
 
 ```js
-import App from './index.js';
+import App from '@faddymichel/app';
 
 const app = new App ( {
 
-$version: '1.0.0',
+	$version: '1.0.0',
+	$greet: ( context, who ) => `hello ${ who }`
 
-$greet ( context, who = 'world' ) { return `Hello, ${ who }!` },
+} ) .engine;
 
-$math: {
-
-$add ( context, a, b ) { return a + b }
-
-}
-
-} );
-
-const run = app .engine;
-
-run ( 'version' );             // '1.0.0'
-run ( 'greet', 'Ada' );        // 'Hello, Ada!'
-run ( 'math', 'add', 2, 3 );   // 5
+app ( 'version' );          // '1.0.0'
+app ( 'greet', 'world' );   // 'hello world'
 ```
 
 ## Constructor
 
-### `App()`
+### `new App ( manifest )`
 
-Creates a new `App` object around a manifest.
-
-#### Syntax
-
-```js
-new App ( manifest )
-```
-
-`App()` can only be constructed with [`new`](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Operators/new).
+Creates an app around a manifest. `App` is a class and cannot be called without `new`.
 
 #### Parameters
 
-* `manifest`
+- **`manifest`**
 
-  A non-`null`, non-function object of any class holding the services of the app. Both own and inherited properties are looked up, so a manifest may be an instance of a class whose services are defined on its prototype.
+	The object holding the services of the app. It may be of any class, and both own and inherited `$` properties are treated as services.
 
 #### Exceptions
 
-* `TypeError`
+- **`TypeError`**
 
-  Thrown if `manifest` is `null`, a function, or a primitive.
+	Thrown if `manifest` is `null`, a function, or a primitive value.
 
 ## Instance properties
 
 ### `App.prototype.engine`
 
-Read-only. Returns the callable entry point of the app: a bound function named `app` that resolves a service and returns its result.
+A read-only getter returning the resolver of the app: a bound function named `app`. The same function object is returned on every access, so it can be destructured, stored or passed around freely.
 
-The getter always returns the same function for a given `App` instance, and that function is already bound, so it can be detached from the instance and passed around freely.
+```js
+const { engine } = new App ( manifest );
+```
 
 #### Syntax
 
 ```js
-app .engine ( name, ... rest )
-app .engine ()
+engine ()
+engine ( name )
+engine ( name, ... rest )
 ```
 
 #### Parameters
 
-* `name` <sub>optional</sub>
+- **`name`** <sub>optional</sub>
 
-  The name of the service to run, without its `$` prefix. The string is trimmed before lookup. When omitted, or when it is `undefined`, it defaults to the empty string `''`, which resolves the main service `$`.
+	The name of the service to resolve, without its `$` prefix. The string is trimmed before lookup. Omitting it, or passing `undefined`, resolves the main service `$`.
 
-* `rest` <sub>optional</sub>
+- **`rest`** <sub>optional</sub>
 
-  Any further arguments, forwarded to the resolved service after its [context object](#the-context-object), or forwarded to the sub-app when the service is a sub-manifest.
+	Any further arguments. They are forwarded to the resolved service, or to the nested app when the service is a sub-manifest.
 
 #### Return value
 
-The value of the resolved service: the primitive itself, the return value of a called function, the instance created from a class, or the result of resolving `rest` inside a sub-manifest.
+The value of the resolved service, as described in [Service resolution](#service-resolution).
 
 #### Exceptions
 
-* `TypeError`
+- **`TypeError`**
 
-  Thrown if `name` is neither a string nor `undefined`.
+	Thrown if `name` is given and is not a string.
 
-* `TypeError`
+- **`ReferenceError`**
 
-  Thrown if `spawn()` was overridden and did not return an `App`.
-
-* `ReferenceError`
-
-  Thrown if the service is missing — its value is `undefined` or `null` — and the manifest has no function main service `$` to fall back to.
+	Thrown if the service is missing and the manifest has no callable main service `$`. The message carries the path of the failing call, for example `Service 'add' at [App: . math] is missing`.
 
 ## Instance methods
 
-### `App.prototype.spawn()`
+### `App.prototype.spawn ( manifest )`
 
-Creates the `App` that will wrap a sub-manifest. This is the extension point for subclasses: override it so that nested manifests are wrapped with your own constructor and its own signature.
+Creates the app wrapping a nested manifest. It is called by the engine the first time a sub-manifest is reached, and its result is cached.
 
-#### Syntax
+The default implementation returns `new App ( manifest )`. Subclasses should override it so that nested apps are built with the subclass constructor and its own signature.
 
 ```js
-app .spawn ( manifest )
+class Tree extends App {
+
+	spawn ( manifest ) { return new Tree ( manifest ) };
+
+};
 ```
 
 #### Parameters
 
-* `manifest`
+- **`manifest`**
 
-  The sub-manifest found inside the parent manifest.
+	The nested manifest object found in the parent manifest.
 
 #### Return value
 
-A new `App` instance. Returning anything else makes `engine` throw a `TypeError`.
+An `App` instance.
 
-## Description
+#### Exceptions
 
-### Service resolution
+- **`TypeError`**
 
-Resolution is driven by the first argument given to `engine`. The name is trimmed, prefixed with `$`, and looked up on the manifest — own properties and inherited ones alike. What happens next depends on the type of the value found.
+	Thrown by the engine if `spawn` returns something that is not an `App`.
 
-| Value of `manifest [ '$' + name ]` | Behaviour |
+## Service resolution
+
+The engine looks up `manifest [ '$' + name ]` and behaves according to the type of the value found.
+
+| Service value | Behaviour |
 | --- | --- |
-| `boolean`, `number`, `bigint`, `string`, `symbol` | Returned as is. The remaining arguments are ignored. |
-| function (plain) | Called as `service .call ( manifest, context, ... rest )`. |
-| function (class) | Constructed as `new service ( context, ... rest )`. |
-| object (non-`null`) | Treated as the manifest of a sub-app; the remaining arguments are resolved inside it. |
-| `undefined` or `null` | Treated as missing: falls back to the main service `$`, otherwise throws. |
+| `boolean`, `number`, `bigint`, `string`, `symbol` | Returned as is. |
+| class (a function whose `prototype` descriptor is non-writable) | Constructed as `new Service ( context, ... rest )`. |
+| plain function | Called as `service .call ( manifest, context, ... rest )`, so `this` is the manifest. |
+| non-null object | Treated as the manifest of a nested app; the call is forwarded to it with `rest`. |
+| `undefined` or `null`, or absent | Treated as missing: the main service `$` is called, otherwise a `ReferenceError` is thrown. |
 
-A class is told apart from a plain function by its `prototype` own property descriptor being non-writable, which is true of classes and false of ordinary functions. Arrow functions and methods, which have no `prototype` at all, are called, never constructed.
+Functions are never treated as sub-manifests, even when they carry `$` properties.
 
 ### The context object
 
-Every function or class service receives a frozen context object as its first argument, followed by the remaining arguments of the call.
+Every function or class service receives a frozen context as its first argument.
 
-```js
-{
+- **`context.$`**
 
-$,      // callable bound to the manifest the service belongs to
-path    // array of strings, the names traversed to reach that manifest
+	The engine of the current app, bound to the path of the call. Calling it resolves sibling services, which makes services able to depend on each other without importing anything. Its `name` is the printable path, for example `App: . math`.
 
-}
-```
+- **`context.path`**
 
-* `context .$` resolves sibling services of the same manifest, with the same signature as `engine`. Its `name` is the printable form of the current path, for example `App: . math`.
-* `context .path` is a fresh copy, so mutating it has no effect on the app. Internally the path is a private type that cannot be forged by a caller, which is why passing an array as the first argument of `engine` is just a service name error, never a path injection.
+	A plain array copy of the names traversed to reach this service. Paths are built internally and cannot be forged by a caller: an array passed as a service name is simply an invalid name and raises a `TypeError`.
 
 ```js
 const app = new App ( {
 
-$base: 10,
+	$double: ( { $ }, number ) => $ ( 'add', number, number ),
+	$add: ( context, a, b ) => a + b
 
-$scale ( { $, path }, value ) {
+} ) .engine;
 
-return value * $ ( 'base' ) + path .length;
-
-}
-
-} );
-
-app .engine ( 'scale', 2 );   // 20
+app ( 'double', 21 ); // 42
 ```
 
-### Sub-manifests and caching
+### Nested apps
 
-An object service is wrapped into a sub-app through `spawn()` and the result is cached in a `WeakMap` keyed by that object, so the same sub-manifest always yields the same `App`. A manifest that refers to itself resolves back to the very same app instead of spawning a new one, which makes recursive manifests safe.
-
-When the call enters a sub-manifest, the name used to reach it is appended to the path, so services nested several levels deep know where they live.
+A sub-manifest is reached by passing its name first, the remaining arguments being the call made inside it.
 
 ```js
 const app = new App ( {
 
-$db: {
+	$math: {
 
-$users: {
+		$add: ( context, a, b ) => a + b
 
-$count ( { path } ) { return path .join ( '/' ) }
+	}
 
-}
+} ) .engine;
 
-}
-
-} );
-
-app .engine ( 'db', 'users', 'count' );   // 'db/users'
+app ( 'math', 'add', 1, 2 ); // 3
 ```
+
+Each sub-manifest is wrapped once: the resulting app is kept in a `WeakMap` keyed by the manifest object, so the same object always maps to the same app. A manifest that refers to itself resolves to the very same app, which makes recursive and cyclic manifests safe.
 
 ### The main service
 
-The service named `$` — reached with an empty name, or with no argument at all — is the main service of a manifest. It is also the fallback: when a requested service is missing and `$` is a function, the call is retried on `$` with the full original argument list, so the main service is free to decide what a missing name means.
+The service named `$` is the main service of a manifest. It answers calls with an empty name and also acts as the fallback when a name resolves to nothing. In the fallback case it receives the original arguments untouched, so it is free to interpret them.
 
 ```js
 const app = new App ( {
 
-$ ( context, name, ... rest ) { return `unknown service: ${ name }` },
+	$: ( context, name, ... rest ) => `no service named '${ name }'`
 
-$ping () { return 'pong' }
+} ) .engine;
 
-} );
-
-app .engine ( 'ping' );      // 'pong'
-app .engine ( 'nope' );      // 'unknown service: nope'
-app .engine ();              // 'unknown service: undefined'
+app ();              // "no service named 'undefined'"
+app ( 'missing' );   // "no service named 'missing'"
 ```
 
-If there is no function `$` to fall back to, a `ReferenceError` is thrown naming the service and its path:
+### Classes as services
 
-```js
-new App ( {} ) .engine ( 'nope' );
-// ReferenceError: Service 'nope' at [App: .] is missing
-```
-
-## Examples
-
-### Class services
+A class service is instantiated on every call, the context being its first constructor argument.
 
 ```js
 class Counter {
 
-constructor ( { $ }, start = 0 ) {
-
-this .value = start;
-this .step = $ ( 'step' );
+	constructor ( context, start = 0 ) { this .value = start };
 
 };
 
-next () { return this .value += this .step };
+const app = new App ( { $counter: Counter } ) .engine;
 
-};
-
-const app = new App ( { $step: 2, $Counter: Counter } );
-
-const counter = app .engine ( 'Counter', 10 );
-
-counter .next ();   // 12
+app ( 'counter', 5 ) .value; // 5
 ```
 
-### A manifest built from a class
+## Requirements
 
-Inherited properties count as services, so a manifest can be an instance:
+Node.js 18 or later, ES modules only.
 
-```js
-class Manifest {
+## License
 
-$hello () { return 'hi' };
-
-};
-
-new App ( new Manifest ) .engine ( 'hello' );   // 'hi'
-```
-
-### Subclassing
-
-```js
-class TracedApp extends App {
-
-constructor ( manifest, log = console .log ) {
-
-super ( manifest );
-
-this .log = log;
-
-};
-
-spawn ( manifest ) { return new TracedApp ( manifest, this .log ) };
-
-};
-```
-
-Because `spawn()` is overridden, every sub-manifest is wrapped with `TracedApp` and keeps the extra argument.
-
-### Using the engine as a standalone function
-
-```js
-const { engine } = new App ( { $now: () => Date .now () } );
-
-setTimeout ( () => engine ( 'now' ), 100 );
-```
+[Unlicense](https://unlicense.org)
