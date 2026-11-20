@@ -15,9 +15,9 @@ const app = new App ( {
 
 } );
 
-app .$ ( 'name' );             // 'demo'
-app .$ ( 'greet' );            // 'Hello world, from demo'
-app .$ ( 'greet', 'Faddy' );   // 'Hello Faddy, from demo'
+console .log ( app .$ ( 'name' ) );             // 'demo'
+console .log ( app .$ ( 'greet' ) );            // 'Hello world, from demo'
+console .log ( app .$ ( 'greet', 'Faddy' ) );   // 'Hello Faddy, from demo'
 ```
 
 ## Installation
@@ -49,9 +49,10 @@ Creates an app around a manifest.
   - : Thrown if `manifest` is `null`, a function, or a primitive.
 
 ```js
-new App ( null );            // TypeError: manifest must be a non-function object of any class
-new App ( () => {} );        // TypeError
-new App ( new Services () ); // fine, inherited `$…` properties are services
+try { new App ( null ) } catch ( { message } ) { console .log ( message ) };   // 'manifest must be a non-function object of any class'
+try { new App ( () => {} ) } catch ( { name } ) { console .log ( name ) };     // 'TypeError'
+
+console .log ( new App ( new Services () ) instanceof App );                   // true, inherited `$…` properties are services
 ```
 
 ## Instance properties
@@ -63,7 +64,7 @@ A read-only getter returning the engine: a bound function named `app` that resol
 ```js
 const { $ } = app;
 
-$ ( 'greet' );
+console .log ( $ ( 'greet' ) );
 ```
 
 #### Syntax
@@ -140,8 +141,8 @@ Booleans, numbers, bigints, strings and symbols are returned as they are.
 ```js
 const app = new App ( { $version: '1.0.0', $port: 8080 } );
 
-app .$ ( 'version' ); // '1.0.0'
-app .$ ( 'port' );    // 8080
+console .log ( app .$ ( 'version' ) ); // '1.0.0'
+console .log ( app .$ ( 'port' ) );    // 8080
 ```
 
 ### Function services
@@ -155,7 +156,7 @@ const app = new App ( {
 
 } );
 
-app .$ ( 'sum', 1, 2, 3 ); // 6
+console .log ( app .$ ( 'sum', 1, 2, 3 ) ); // 6
 ```
 
 A class — detected by a non-writable `prototype` — is constructed instead.
@@ -178,7 +179,7 @@ const app = new App ( { $counter: Counter } );
 
 const counter = app .$ ( 'counter', 10 );
 
-counter .increment (); // 11
+console .log ( counter .increment () ); // 11
 ```
 
 Functions are never walked into as manifests, even when they carry `$…` properties.
@@ -205,8 +206,8 @@ const app = new App ( {
 
 } );
 
-app .$ ( 'math', 'add', 2, 3 );              // 5
-app .$ ( 'math', 'vector', 'length', 3, 4 ); // 5
+console .log ( app .$ ( 'math', 'add', 2, 3 ) );              // 5
+console .log ( app .$ ( 'math', 'vector', 'length', 3, 4 ) ); // 5
 ```
 
 A manifest may reference itself, in which case no new app is created.
@@ -218,7 +219,7 @@ manifest .$self = manifest;
 
 const app = new App ( manifest );
 
-app .$ ( 'self', 'self', 'ping' ); // 'pong'
+console .log ( app .$ ( 'self', 'self', 'ping' ) ); // 'pong'
 ```
 
 ### Missing services and the default service
@@ -234,9 +235,9 @@ const app = new App ( {
 
 } );
 
-app .$ ( 'ping' );   // 'pong'
-app .$ ( 'pong' );   // "unknown service 'pong'"
-app .$ ();           // "unknown service 'undefined'"
+console .log ( app .$ ( 'ping' ) );   // 'pong'
+console .log ( app .$ ( 'pong' ) );   // "unknown service 'pong'"
+console .log ( app .$ () );           // "unknown service 'undefined'"
 ```
 
 Without a default service, the engine throws.
@@ -244,8 +245,8 @@ Without a default service, the engine throws.
 ```js
 const app = new App ( { $math: { $add: ( c, a, b ) => a + b } } );
 
-app .$ ( 'math', 'div', 6, 3 );
-// ReferenceError: Service 'div' at [App: . math] is missing
+try { app .$ ( 'math', 'div', 6, 3 ) } catch ( { message } ) { console .log ( message ) };
+// "Service 'div' at [App: . math] is missing"
 ```
 
 ## The service context
@@ -279,7 +280,7 @@ const app = new App ( {
 
 } );
 
-app .$ ( 'server', 'url' ); // 'http://localhost:8080'
+console .log ( app .$ ( 'server', 'url' ) ); // 'http://localhost:8080'
 ```
 
 The path is private to the engine and cannot be forged from the outside: only the internal path object is recognised as such, any other first argument is read as a service name.
@@ -338,9 +339,9 @@ const app = new App ( {
 
 const items = [];
 
-app .$ ( 'todo', 'add', 'write docs' ); // 1
-app .$ ( 'todo', 'done', 0 );           // true
-app .$ ( 'todo', 'list' );              // [ { title: 'write docs', done: true } ]
+console .log ( app .$ ( 'todo', 'add', 'write docs' ) ); // 1
+console .log ( app .$ ( 'todo', 'done', 0 ) );           // true
+console .log ( app .$ ( 'todo', 'list' ) );              // [ { title: 'write docs', done: true } ]
 ```
 
 ## Notes
