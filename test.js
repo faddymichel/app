@@ -1,263 +1,526 @@
 // App — tests
-// Faddy Michel <faddymichel@gmail.com> (https://github.com/faddymichel)
+// run with `node --test`
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import App from './index.js';
 
-const engine = manifest => new App ( manifest ) .engine;
+// construction
 
-test ( 'constructor rejects non-objects', () => {
+test ( 'constructor rejects non-object manifests', () => {
 
 assert .throws ( () => new App ( null ), TypeError );
+assert .throws ( () => new App (), TypeError );
 assert .throws ( () => new App ( () => {} ), TypeError );
+assert .throws ( () => new App ( class {} ), TypeError );
+assert .throws ( () => new App ( 'manifest' ), TypeError );
 assert .throws ( () => new App ( 42 ), TypeError );
 
+} );
+
+test ( 'constructor accepts objects of any class', () => {
+
 assert .ok ( new App ( {} ) instanceof App );
+assert .ok ( new App ( [] ) instanceof App );
+assert .ok ( new App ( Object .create ( null ) ) instanceof App );
+assert .ok ( new App ( new ( class {} ) ) instanceof App );
 
 } );
 
-test ( 'engine is bound and detachable', () => {
+// the engine
 
-const { engine } = new App ( { $a: 1 } );
+test ( 'the engine is a stable bound function named app', () => {
 
-assert .equal ( engine ( 'a' ), 1 );
+const app = new App ( { $ping: () => 'pong' } );
 
-} );
+assert .equal ( typeof app .$, 'function' );
+assert .equal ( app .$, app .$ );
+assert .equal ( app .$ .name, 'app' );
 
-test ( 'primitive services are returned as is', () => {
+const { $ } = app;
 
-const symbol = Symbol ( 's' );
-const $ = engine ( { $n: 0, $s: '', $b: false, $big: 1n, $sym: symbol } );
-
-assert .equal ( $ ( 'n' ), 0 );
-assert .equal ( $ ( 's' ), '' );
-assert .equal ( $ ( 'b' ), false );
-assert .equal ( $ ( 'big' ), 1n );
-assert .equal ( $ ( 'sym' ), symbol );
+assert .equal ( $ ( 'ping' ), 'pong' );
 
 } );
 
-test ( 'names are trimmed and the empty name is the main service', () => {
+test ( 'service names must be strings', () => {
 
-const $ = engine ( { $: () => 'main', $a: () => 'a' } );
+const app = new App ( { $ping: () => 'pong' } );
 
-assert .equal ( $ (), 'main' );
-assert .equal ( $ ( '' ), 'main' );
-assert .equal ( $ ( undefined ), 'main' );
-assert .equal ( $ ( '  a  ' ), 'a' );
+assert .throws (
 
-} );
+() => app .$ ( 42 ),
+{ name: 'TypeError', message: 'service name must be a string. Provided is of type number' }
 
-test ( 'name must be a string', () => {
+);
 
-const $ = engine ( { $a: 1 } );
-
-assert .throws ( () => $ ( 42 ), TypeError );
-assert .throws ( () => $ ( null ), TypeError );
+assert .throws ( () => app .$ ( Symbol ( 'ping' ) ), TypeError );
+assert .throws ( () => app .$ ( null ), TypeError );
 
 } );
 
-test ( 'inherited services are found', () => {
+test ( 'service names are trimmed', () => {
 
-class Service { $ping () { return 'pong' } };
+const app = new App ( { $ping: () => 'pong' } );
 
-assert .equal ( engine ( new Service ) ( 'ping' ), 'pong' );
+assert .equal ( app .$ ( '  ping  ' ), 'pong' );
+assert .equal ( app .$ ( '\tping\n' ), 'pong' );
 
 } );
+
+// primitive services
+
+test ( 'primitive services are returned as they are', () => {
+
+const symbol = Symbol ( 'token' );
+
+const app = new App ( {
+
+$version: '1.0.0',
+$port: 8080,
+$debug: false,
+$huge: 9007199254740993n,
+$token: symbol
+
+} );
+
+assert .equal ( app .$ ( 'version' ), '1.0.0' );
+assert .equal ( app .$ ( 'port' ), 8080 );
+assert .equal ( app .$ ( 'debug' ), false );
+assert .equal ( app .$ ( 'huge' ), 9007199254740993n );
+assert .equal ( app .$ ( 'token' ), symbol );
+
+} );
+
+// function services
 
 test ( 'function services are called with the manifest as this', () => {
 
-const manifest = {
+const manifest = { $self () { return this } };
 
-value: 7,
-$read () { return this .value }
+const app = new App ( manifest );
 
-};
-
-assert .equal ( engine ( manifest ) ( 'read' ), 7 );
+assert .equal ( app .$ ( 'self' ), manifest );
 
 } );
 
-test ( 'arguments are forwarded after the context', () => {
+test ( 'function services receive the context then the arguments', () => {
 
-const $ = engine ( { $add: ( context, a, b ) => a + b } );
+const app = new App ( {
 
-assert .equal ( $ ( 'add', 2, 3 ), 5 );
+$sum: ( context, ... numbers ) => numbers .reduce ( ( a, b ) => a + b, 0 ),
+$context: context => context
+
+} );
+
+assert .equal ( app .$ ( 'sum', 1, 2, 3 ), 6 );
+assert .equal ( app .$ ( 'sum' ), 0 );
+
+const context = app .$ ( 'context' );
+
+assert .ok ( Object .isFrozen ( context ) );
+assert .equal ( typeof context .$, 'function' );
+assert .ok ( Array .isArray ( context .path ) );
 
 } );
 
 test ( 'class services are constructed', () => {
 
-class Counter { constructor ( context, start = 0 ) { this .value = start } };
+class Counter {
 
-const result = engine ( { $counter: Counter } ) ( 'counter', 10 );
+constructor ( { path }, start = 0 ) {
 
-assert .ok ( result instanceof Counter );
-assert .equal ( result .value, 10 );
-
-} );
-
-test ( 'a service detected as a class but not constructable throws', () => {
-
-const fake = ( context ) => 'never';
-
-Object .defineProperty ( fake, 'prototype', { value: {}, writable: false } );
-
-assert .throws (
-
-() => engine ( { $math: { $add: fake } } ) ( 'math', 'add' ),
-{ name: 'TypeError', message: /'math add' service cannot be constructed/ }
-
-);
-
-} );
-
-test ( 'functions are never sub-manifests', () => {
-
-const service = () => 'called';
-
-service .$inner = () => 'inner';
-
-assert .equal ( engine ( { $service: service } ) ( 'service', 'inner' ), 'called' );
-
-} );
-
-test ( 'object services are nested sub-apps', () => {
-
-const $ = engine ( {
-
-$math: {
-
-$add: ( context, a, b ) => a + b,
-$sub: ( context, a, b ) => a - b
-
-}
-
-} );
-
-assert .equal ( $ ( 'math', 'add', 2, 3 ), 5 );
-assert .equal ( $ ( 'math', 'sub', 5, 3 ), 2 );
-
-} );
-
-test ( 'context exposes a sibling engine and the path', () => {
-
-const $ = engine ( {
-
-$math: {
-
-$add: ( context, a, b ) => a + b,
-$double: ( { $ }, n ) => $ ( 'add', n, n ),
-$where: ( { path } ) => path
-
-}
-
-} );
-
-assert .equal ( $ ( 'math', 'double', 4 ), 8 );
-assert .deepEqual ( $ ( 'math', 'where' ), [ 'math' ] );
-
-} );
-
-test ( 'the exposed path is a copy', () => {
-
-const $ = engine ( {
-
-$a: { $read: ( { path } ) => { path .push ( 'x' ); return path } }
-
-} );
-
-assert .deepEqual ( $ ( 'a', 'read' ), [ 'a', 'x' ] );
-assert .deepEqual ( $ ( 'a', 'read' ), [ 'a', 'x' ] );
-
-} );
-
-test ( 'numeric names do not forge a path', () => {
-
-const $ = engine ( { $5: { $read: ( { path } ) => path } } );
-
-assert .deepEqual ( $ ( '5', 'read' ), [ '5' ] );
-
-} );
-
-test ( 'sub-apps are cached per sub-manifest', () => {
-
-const seen = [];
-
-class Counting extends App {
-
-spawn ( manifest ) { seen .push ( manifest ); return new Counting ( manifest ) };
+this .path = path;
+this .value = start;
 
 };
 
-const inner = { $a: 1 };
-const $ = new Counting ( { $inner: inner } ) .engine;
+increment () { return ++ this .value };
 
-$ ( 'inner', 'a' );
-$ ( 'inner', 'a' );
+};
 
-assert .deepEqual ( seen, [ inner ] );
+const app = new App ( { $counter: Counter } );
+
+const counter = app .$ ( 'counter', 10 );
+
+assert .ok ( counter instanceof Counter );
+assert .equal ( counter .increment (), 11 );
+assert .deepEqual ( counter .path, [] );
 
 } );
 
-test ( 'self-referencing manifests reuse the same app', () => {
+test ( 'functions with an unwritable prototype are constructed', () => {
+
+function Legacy ( context, value ) { this .value = value };
+
+Object .defineProperty ( Legacy, 'prototype', { writable: false } );
+
+const app = new App ( { $legacy: Legacy } );
+
+assert .equal ( app .$ ( 'legacy', 7 ) .value, 7 );
+
+} );
+
+test ( 'arrow functions are called, never constructed', () => {
+
+const app = new App ( { $arrow: ( context, value ) => value } );
+
+assert .equal ( app .$ ( 'arrow', 'ok' ), 'ok' );
+
+} );
+
+test ( 'functions are never walked into as manifests', () => {
+
+const service = () => 'called';
+
+service .$inner = { $ping: () => 'pong' };
+
+const app = new App ( { $service: service } );
+
+assert .equal ( app .$ ( 'service', 'inner', 'ping' ), 'called' );
+
+} );
+
+// object services
+
+test ( 'object services are nested manifests', () => {
+
+const app = new App ( {
+
+$math: {
+
+$add: ( context, a, b ) => a + b,
+$mul: ( context, a, b ) => a * b,
+
+$vector: { $length: ( context, x, y ) => Math .hypot ( x, y ) }
+
+}
+
+} );
+
+assert .equal ( app .$ ( 'math', 'add', 2, 3 ), 5 );
+assert .equal ( app .$ ( 'math', 'mul', 2, 3 ), 6 );
+assert .equal ( app .$ ( 'math', 'vector', 'length', 3, 4 ), 5 );
+
+} );
+
+test ( 'numeric looking names do not break paths', () => {
+
+const app = new App ( { $2: { $path: ( { path } ) => path } } );
+
+assert .deepEqual ( app .$ ( '2', 'path' ), [ '2' ] );
+
+} );
+
+test ( 'a manifest may reference itself', () => {
 
 const manifest = { $ping: () => 'pong' };
 
 manifest .$self = manifest;
 
-const $ = engine ( manifest );
+const app = new App ( manifest );
 
-assert .equal ( $ ( 'self', 'self', 'self', 'ping' ), 'pong' );
-
-} );
-
-test ( 'spawn must return an App', () => {
-
-class Bad extends App { spawn () { return {} } };
-
-assert .throws ( () => new Bad ( { $inner: {} } ) .engine ( 'inner' ), TypeError );
+assert .equal ( app .$ ( 'self', 'self', 'ping' ), 'pong' );
 
 } );
 
-test ( 'missing services fall back to the main service with full argv', () => {
+test ( 'subapps are cached per manifest object', () => {
 
-const $ = engine ( { $: ( context, ... argv ) => argv .join ( ' ' ) } );
+let spawns = 0;
 
-assert .equal ( $ ( 'nope', 1, 2 ), 'nope 1 2' );
+class Counted extends App {
+
+spawn ( manifest ) { spawns ++; return new Counted ( manifest ) };
+
+};
+
+const app = new Counted ( { $inner: { $ping: () => 'pong' } } );
+
+assert .equal ( app .$ ( 'inner', 'ping' ), 'pong' );
+assert .equal ( app .$ ( 'inner', 'ping' ), 'pong' );
+assert .equal ( spawns, 1 );
 
 } );
 
-test ( 'undefined and null services are missing', () => {
+// inheritance
 
-const $ = engine ( { $a: undefined, $b: null, $: () => 'main' } );
+test ( 'inherited properties are services too', () => {
 
-assert .equal ( $ ( 'a' ), 'main' );
-assert .equal ( $ ( 'b' ), 'main' );
+class Services {
+
+$ping () { return 'pong' };
+
+};
+
+assert .equal ( new App ( new Services ) .$ ( 'ping' ), 'pong' );
+
+const base = { $ping: () => 'pong' };
+
+assert .equal ( new App ( Object .create ( base ) ) .$ ( 'ping' ), 'pong' );
 
 } );
 
-test ( 'missing services without a main service throw', () => {
+// the context
 
-const $ = engine ( { $math: { $add: () => 0 } } );
+test ( 'the context engine reaches siblings by their bare name', () => {
 
-assert .throws ( () => $ ( 'nope' ), { name: 'ReferenceError', message: /'' service is missing|service is missing/ } );
+const app = new App ( {
+
+$host: 'root',
+
+$server: {
+
+$url ( { $ } ) { return `http://${ $ ( 'host' ) }:${ $ ( 'port' ) }` },
+
+$host: 'localhost',
+$port: 8080
+
+}
+
+} );
+
+assert .equal ( app .$ ( 'server', 'url' ), 'http://localhost:8080' );
+
+} );
+
+test ( 'the context engine is named after the current path', () => {
+
+const app = new App ( {
+
+$here ( { $ } ) { return $ .name },
+
+$deep: { $here ( { $ } ) { return $ .name } }
+
+} );
+
+assert .equal ( app .$ ( 'here' ), 'App: .' );
+assert .equal ( app .$ ( 'deep', 'here' ), 'App: . deep' );
+
+} );
+
+test ( 'the context path is a plain array copy', () => {
+
+const app = new App ( {
+
+$deep: { $deeper: { $path: ( { path } ) => path } }
+
+} );
+
+const path = app .$ ( 'deep', 'deeper', 'path' );
+
+assert .ok ( Array .isArray ( path ) );
+assert .equal ( path .constructor, Array );
+assert .deepEqual ( path, [ 'deep', 'deeper' ] );
+
+path .push ( 'forged' );
+
+assert .deepEqual ( app .$ ( 'deep', 'deeper', 'path' ), [ 'deep', 'deeper' ] );
+
+} );
+
+test ( 'the path cannot be forged from the outside', () => {
+
+const app = new App ( { $path: ( { path } ) => path } );
+
 assert .throws (
 
-() => $ ( 'math', 'nope' ),
-{ name: 'ReferenceError', message: /'math' service is missing/ }
+() => app .$ ( [ 'forged' ], 'path' ),
+{ name: 'TypeError', message: 'service name must be a string. Provided is of type object' }
 
 );
 
 } );
 
-test ( 'errors thrown by services are not swallowed', () => {
+// the default service
 
-const $ = engine ( { $boom: () => { throw new RangeError ( 'boom' ) } } );
+test ( 'the default service catches missing ones with the whole argument list', () => {
 
-assert .throws ( () => $ ( 'boom' ), { name: 'RangeError', message: 'boom' } );
+const app = new App ( {
+
+$ ( context, name, ... rest ) { return [ name, ... rest ] },
+
+$ping: () => 'pong'
+
+} );
+
+assert .equal ( app .$ ( 'ping' ), 'pong' );
+assert .deepEqual ( app .$ ( 'pong' ), [ 'pong' ] );
+assert .deepEqual ( app .$ ( 'route', 1, 2 ), [ 'route', 1, 2 ] );
+assert .deepEqual ( app .$ (), [] );
+
+} );
+
+test ( 'the default service is requested by an empty or missing name', () => {
+
+const app = new App ( { $: () => 'default' } );
+
+assert .equal ( app .$ (), 'default' );
+assert .equal ( app .$ ( '' ), 'default' );
+assert .equal ( app .$ ( '   ' ), 'default' );
+assert .equal ( app .$ ( undefined ), 'default' );
+
+} );
+
+test ( 'the default service may be a nested manifest', () => {
+
+const app = new App ( { $: { $ping: () => 'pong' } } );
+
+assert .equal ( app .$ ( '', 'ping' ), 'pong' );
+
+} );
+
+test ( 'the default service of a nested manifest knows its path', () => {
+
+const app = new App ( {
+
+$todo: { $ ( { path }, name ) { return `${ path .join ( '/' ) }:${ name }` } }
+
+} );
+
+assert .equal ( app .$ ( 'todo', 'drop' ), 'todo:drop' );
+
+} );
+
+// missing services
+
+test ( 'undefined and null services are missing', () => {
+
+const app = new App ( { $nothing: null, $nada: undefined } );
+
+assert .throws (
+
+() => app .$ ( 'nothing' ),
+{ name: 'ReferenceError', message: "Service 'nothing' at [App: .] is missing" }
+
+);
+
+assert .throws ( () => app .$ ( 'nada' ), ReferenceError );
+assert .throws ( () => app .$ ( 'unknown' ), ReferenceError );
+assert .throws ( () => app .$ (), ReferenceError );
+
+} );
+
+test ( 'a missing nested service reports its path', () => {
+
+const app = new App ( { $math: { $add: ( context, a, b ) => a + b } } );
+
+assert .throws (
+
+() => app .$ ( 'math', 'div', 6, 3 ),
+{ name: 'ReferenceError', message: "Service 'div' at [App: . math] is missing" }
+
+);
+
+} );
+
+// spawn
+
+test ( 'spawn returns an App by default', () => {
+
+assert .ok ( new App ( {} ) .spawn ( {} ) instanceof App );
+
+} );
+
+test ( 'spawn is overridable for subclasses', () => {
+
+class LoggedApp extends App {
+
+#logger;
+
+constructor ( manifest, logger ) {
+
+super ( manifest );
+
+this .#logger = logger;
+
+};
+
+get logger () { return this .#logger };
+
+spawn ( manifest ) { return new LoggedApp ( manifest, this .#logger ) };
+
+};
+
+const logs = [];
+
+const app = new LoggedApp ( { $inner: { $spy ( { $ } ) { return $ } } }, logs );
+
+assert .equal ( app .$ ( 'inner', 'spy' ) .name, 'App: . inner' );
+assert .equal ( app .spawn ( {} ) .logger, logs );
+
+} );
+
+test ( 'spawn must return an App', () => {
+
+class Broken extends App {
+
+spawn () { return {} };
+
+};
+
+assert .throws (
+
+() => new Broken ( { $inner: { $ping: () => 'pong' } } ) .$ ( 'inner', 'ping' ),
+{ name: 'TypeError', message: 'spawn must return an App' }
+
+);
+
+} );
+
+// a small application
+
+test ( 'a small application works end to end', () => {
+
+const items = [];
+
+const app = new App ( {
+
+$name: 'todo',
+
+$todo: {
+
+$add ( { $ }, title ) {
+
+const list = $ ( 'list' );
+
+list .push ( { title, done: false } );
+
+return list .length;
+
+},
+
+$done ( { $ }, index ) {
+
+$ ( 'list' ) [ index ] .done = true;
+
+return true;
+
+},
+
+$list: () => items,
+
+$ ( { path }, name ) {
+
+throw new ReferenceError ( `no todo action '${ name }' at [${ path }]` );
+
+}
+
+}
+
+} );
+
+assert .equal ( app .$ ( 'name' ), 'todo' );
+assert .equal ( app .$ ( 'todo', 'add', 'write docs' ), 1 );
+assert .equal ( app .$ ( 'todo', 'done', 0 ), true );
+assert .deepEqual ( app .$ ( 'todo', 'list' ), [ { title: 'write docs', done: true } ] );
+
+assert .throws (
+
+() => app .$ ( 'todo', 'drop', 0 ),
+{ name: 'ReferenceError', message: "no todo action 'drop' at [todo]" }
+
+);
 
 } );
 
