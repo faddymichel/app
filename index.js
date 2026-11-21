@@ -1,6 +1,4 @@
 // App
-// for developing Apps as Languages
-
 // Faddy Michel <faddymichel@gmail.com> (https://github.com/faddymichel)
 
 export default class App {
@@ -19,13 +17,24 @@ this .#manifest = manifest;
 
 };
 
-#engine = this .#processor .bind ( this );
+#engine = Object .defineProperty (
 
-get engine () { return this .#engine };
+this .#processor .bind ( this ),
+'name', { value: '@faddymichel/app' }
+
+);
+
+get $ () { return this .#engine };
 
 #cache = new WeakMap;
 
-static #Path = class Path extends Array { static get [ Symbol .species ] () { return Array } };
+static #Path = class Path extends Array {
+
+static get [ Symbol .species ] () { return Array }
+
+get value () { return [ '@faddymichel/app: .', ... this ] .map ( String ) .join ( ' ' ) };
+
+};
 
 // paths are always built by pushing, never by spreading into the constructor
 // so that a single numeric name cannot hit the `new Array ( length )` overload
@@ -40,6 +49,8 @@ return path;
 
 };
 
+static #undefinedService = Symbol ( 'Undefined service name' );
+
 #processor ( ... argv ) {
 
 const manifest = this .#manifest;
@@ -50,16 +61,13 @@ const path = App .#path ( argv [ 0 ] instanceof App .#Path ? argv .shift () : []
 
 let [ name, ... rest ] = argv;
 
-if ( typeof name === 'string' )
-name = name .trim ();
-
-if ( ! argv .length || name === undefined )
-name = '';
-
-if ( typeof name !== 'string' )
+if ( name !== undefined && argv .length && typeof name !== 'string' )
 throw new TypeError ( `service name must be a string. Provided is of type ${ typeof name }` );
 
-const key = '$' + name;
+if ( ! argv .length || name === undefined )
+name = App .#undefinedService;
+
+const key = '$' + ( typeof name === 'symbol' ? '' : name );
 
 // both owned and Inherited properties are treated as services
 
@@ -83,47 +91,22 @@ case 'function': {
 
 const context = Object .freeze ( {
 
-$: this .engine .bind ( this, App .#path ( path ) ),
+$: Object .defineProperty (
+
+this .$ .bind ( this, App .#path ( path ) ),
+'name', { value: path .value }
+
+),
 path: [ ... path ]
 
 } );
 
 // a class must be constructed while a plain function must be called
-// class detection is not reliable so both forms are attempted
-// and only a rejection of the form itself falls back to the other one
 
-const source = Function .prototype .toString .call ( service );
-
-if (
-
-Object .getOwnPropertyDescriptor ( service, 'prototype' ) ?.writable === false
-|| /^\s*class[\s{]/ .test ( source )
-
-) {
-
-try { return new service ( context, ... rest ) }
-
-catch ( error ) {
-
-if ( error instanceof TypeError && /is not a constructor/ .test ( error .message ) )
-throw new TypeError ( `'${ [ ... path, name ] .filter ( name => name !== '' ) .join ( ' ' ) }' service cannot be constructed` );
-
-throw error;
-
-};
-
-};
-
-try { return service .call ( manifest, context, ... rest ) }
-
-catch ( error ) {
-
-if ( error instanceof TypeError && /without 'new'|requires 'new'/ .test ( error .message ) )
+if ( Object .getOwnPropertyDescriptor ( service, 'prototype' ) ?.writable === false )
 return new service ( context, ... rest );
 
-throw error;
-
-};
+return service .call ( manifest, context, ... rest );
 
 };
 
@@ -150,7 +133,7 @@ this .#cache .set ( service, subapp );
 if ( name !== '' )
 path .push ( name );
 
-return subapp .engine ( path, ... rest );
+return subapp .$ ( path, ... rest );
 
 };
 
@@ -160,9 +143,12 @@ return subapp .engine ( path, ... rest );
 // in this case the main service is provided with full argv to be fully free on how to operate this call
 
 if ( typeof manifest .$ === 'function' )
-return this .engine ( path, '', ... argv );
+return this .$ ( path, '', ... argv );
 
-throw new ReferenceError ( `'${ path .map ( String ) .join ( ' ' ) }' service is missing` );
+if ( typeof name === 'symbol' || name === '' )
+throw new ReferenceError ( `${ path .value } provides no main service` );
+
+throw new ReferenceError ( `${ path .value } provides no service named "${ name }"` );
 
 };
 
