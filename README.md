@@ -15,9 +15,9 @@ const app = new App ( {
 
 } );
 
-console .log ( app .$ ( 'name' ) );             // 'demo'
-console .log ( app .$ ( 'greet' ) );            // 'Hello world, from demo'
-console .log ( app .$ ( 'greet', 'Faddy' ) );   // 'Hello Faddy, from demo'
+console .log ( 'name service:', app .$ ( 'name' ) );                                  // 'demo'
+console .log ( 'greet service:', app .$ ( 'greet' ) );                                // 'Hello world, from demo'
+console .log ( 'greet service with a name:', app .$ ( 'greet', 'Faddy' ) );           // 'Hello Faddy, from demo'
 ```
 
 ## Installation
@@ -27,10 +27,6 @@ npm install @faddymichel/app
 ```
 
 The package is ESM only and requires Node.js 18 or later.
-
-```js
-import App from '@faddymichel/app';
-```
 
 ## Constructor
 
@@ -57,11 +53,11 @@ class Services {
 
 };
 
-try { new App ( null ) } catch ( { message } ) { console .log ( message ) };   // 'manifest must be a non-function object of any class'
-try { new App ( () => {} ) } catch ( { name } ) { console .log ( name ) };     // 'TypeError'
+try { new App ( null ) } catch ( { message } ) { console .log ( 'error message for a null manifest:', message ) };   // 'manifest must be a non-function object of any class'
+try { new App ( () => {} ) } catch ( { name } ) { console .log ( 'error name for a function manifest:', name ) };     // 'TypeError'
 
-console .log ( new App ( new Services () ) instanceof App );                   // true, inherited `$…` properties are services
-console .log ( new App ( new Services () ) .$ ( 'name' ) );                    // 'services'
+console .log ( 'is a class instance a valid manifest?', new App ( new Services () ) instanceof App );                 // true, inherited `$…` properties are services
+console .log ( 'name service of the class instance:', new App ( new Services () ) .$ ( 'name' ) );                    // 'services'
 ```
 
 ## Instance properties
@@ -77,8 +73,8 @@ const app = new App ( { $greet: () => 'Hello world' } );
 
 const { $ } = app;
 
-console .log ( $ ( 'greet' ) );        // 'Hello world'
-console .log ( $ === app .$ );         // true
+console .log ( 'greet service from the destructured engine:', $ ( 'greet' ) );   // 'Hello world'
+console .log ( 'is the engine always the same function?', $ === app .$ );        // true
 ```
 
 #### Syntax
@@ -138,7 +134,7 @@ class LoggedApp extends App {
 
 const app = new LoggedApp ( { $inner: { $ping: () => 'pong' } }, console );
 
-console .log ( app .$ ( 'inner', 'ping' ) ); // 'pong'
+console .log ( 'ping service of the nested manifest:', app .$ ( 'inner', 'ping' ) ); // 'pong'
 ```
 
 #### Parameters
@@ -163,8 +159,8 @@ import App from '@faddymichel/app';
 
 const app = new App ( { $version: '1.0.0', $port: 8080 } );
 
-console .log ( app .$ ( 'version' ) ); // '1.0.0'
-console .log ( app .$ ( 'port' ) );    // 8080
+console .log ( 'version service:', app .$ ( 'version' ) ); // '1.0.0'
+console .log ( 'port service:', app .$ ( 'port' ) );       // 8080
 ```
 
 ### Function services
@@ -180,7 +176,7 @@ const app = new App ( {
 
 } );
 
-console .log ( app .$ ( 'sum', 1, 2, 3 ) ); // 6
+console .log ( 'sum of 1, 2 and 3:', app .$ ( 'sum', 1, 2, 3 ) ); // 6
 ```
 
 A class — detected by a non-writable `prototype` — is constructed instead.
@@ -205,7 +201,7 @@ const app = new App ( { $counter: Counter } );
 
 const counter = app .$ ( 'counter', 10 );
 
-console .log ( counter .increment () ); // 11
+console .log ( 'counter value after one increment:', counter .increment () ); // 11
 ```
 
 Functions are never walked into as manifests, even when they carry `$…` properties.
@@ -234,8 +230,8 @@ const app = new App ( {
 
 } );
 
-console .log ( app .$ ( 'math', 'add', 2, 3 ) );              // 5
-console .log ( app .$ ( 'math', 'vector', 'length', 3, 4 ) ); // 5
+console .log ( 'sum of 2 and 3:', app .$ ( 'math', 'add', 2, 3 ) );                               // 5
+console .log ( 'length of the vector 3, 4:', app .$ ( 'math', 'vector', 'length', 3, 4 ) );       // 5
 ```
 
 A manifest may reference itself, in which case no new app is created.
@@ -249,7 +245,7 @@ manifest .$self = manifest;
 
 const app = new App ( manifest );
 
-console .log ( app .$ ( 'self', 'self', 'ping' ) ); // 'pong'
+console .log ( 'ping service reached through the self references:', app .$ ( 'self', 'self', 'ping' ) ); // 'pong'
 ```
 
 ### Missing services and the default service
@@ -267,9 +263,9 @@ const app = new App ( {
 
 } );
 
-console .log ( app .$ ( 'ping' ) );   // 'pong'
-console .log ( app .$ ( 'pong' ) );   // "unknown service 'pong'"
-console .log ( app .$ () );           // "unknown service 'undefined'"
+console .log ( 'ping service:', app .$ ( 'ping' ) );                             // 'pong'
+console .log ( 'default service for a missing name:', app .$ ( 'pong' ) );       // "unknown service 'pong'"
+console .log ( 'default service without a name:', app .$ () );                   // "unknown service 'undefined'"
 ```
 
 Without a default service, the engine throws.
@@ -279,7 +275,7 @@ import App from '@faddymichel/app';
 
 const app = new App ( { $math: { $add: ( c, a, b ) => a + b } } );
 
-try { app .$ ( 'math', 'div', 6, 3 ) } catch ( { message } ) { console .log ( message ) };
+try { app .$ ( 'math', 'div', 6, 3 ) } catch ( { message } ) { console .log ( 'error message for a missing service:', message ) };
 // "Service 'div' at [App: . math] is missing"
 ```
 
@@ -303,7 +299,7 @@ const app = new App ( {
 
 		$url ( { $, path } ) {
 
-			console .log ( path ); // [ 'server' ]
+			console .log ( 'path of the url service:', path ); // [ 'server' ]
 
 			return `http://${ $ ( 'host' ) }:${ $ ( 'port' ) }`;
 
@@ -316,7 +312,7 @@ const app = new App ( {
 
 } );
 
-console .log ( app .$ ( 'server', 'url' ) ); // 'http://localhost:8080'
+console .log ( 'url service:', app .$ ( 'server', 'url' ) ); // 'http://localhost:8080'
 ```
 
 The path is private to the engine and cannot be forged from the outside: only the internal path object is recognised as such, any other first argument is read as a service name.
@@ -375,11 +371,11 @@ const app = new App ( {
 
 } );
 
-console .log ( app .$ ( 'todo', 'add', 'write docs' ) ); // 1
-console .log ( app .$ ( 'todo', 'done', 0 ) );           // true
-console .log ( app .$ ( 'todo', 'list' ) );              // [ { title: 'write docs', done: true } ]
+console .log ( 'number of todos after adding one:', app .$ ( 'todo', 'add', 'write docs' ) ); // 1
+console .log ( 'is the first todo marked as done?', app .$ ( 'todo', 'done', 0 ) );           // true
+console .log ( 'todo list:', app .$ ( 'todo', 'list' ) );                                     // [ { title: 'write docs', done: true } ]
 
-try { app .$ ( 'todo', 'remove', 0 ) } catch ( { message } ) { console .log ( message ) };
+try { app .$ ( 'todo', 'remove', 0 ) } catch ( { message } ) { console .log ( 'error message for an unknown todo action:', message ) };
 // "no todo action 'remove' at [todo]"
 ```
 
