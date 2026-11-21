@@ -49,10 +49,19 @@ Creates an app around a manifest.
   - : Thrown if `manifest` is `null`, a function, or a primitive.
 
 ```js
+import App from '@faddymichel/app';
+
+class Services {
+
+	$name () { return 'services' };
+
+};
+
 try { new App ( null ) } catch ( { message } ) { console .log ( message ) };   // 'manifest must be a non-function object of any class'
 try { new App ( () => {} ) } catch ( { name } ) { console .log ( name ) };     // 'TypeError'
 
 console .log ( new App ( new Services () ) instanceof App );                   // true, inherited `$…` properties are services
+console .log ( new App ( new Services () ) .$ ( 'name' ) );                    // 'services'
 ```
 
 ## Instance properties
@@ -62,9 +71,14 @@ console .log ( new App ( new Services () ) instanceof App );                   /
 A read-only getter returning the engine: a bound function named `app` that resolves services. The same function object is returned on every access, so it can be destructured and passed around freely.
 
 ```js
+import App from '@faddymichel/app';
+
+const app = new App ( { $greet: () => 'Hello world' } );
+
 const { $ } = app;
 
-console .log ( $ ( 'greet' ) );
+console .log ( $ ( 'greet' ) );        // 'Hello world'
+console .log ( $ === app .$ );         // true
 ```
 
 #### Syntax
@@ -104,6 +118,8 @@ Creates the app wrapping a nested manifest. The engine calls it lazily, the firs
 Override it in subclasses whose constructor has another signature.
 
 ```js
+import App from '@faddymichel/app';
+
 class LoggedApp extends App {
 
 	#logger;
@@ -119,6 +135,10 @@ class LoggedApp extends App {
 	spawn ( manifest ) { return new LoggedApp ( manifest, this .#logger ) };
 
 };
+
+const app = new LoggedApp ( { $inner: { $ping: () => 'pong' } }, console );
+
+console .log ( app .$ ( 'inner', 'ping' ) ); // 'pong'
 ```
 
 #### Parameters
@@ -139,6 +159,8 @@ The engine looks up `'$' + name` on the manifest and branches on the type of the
 Booleans, numbers, bigints, strings and symbols are returned as they are.
 
 ```js
+import App from '@faddymichel/app';
+
 const app = new App ( { $version: '1.0.0', $port: 8080 } );
 
 console .log ( app .$ ( 'version' ) ); // '1.0.0'
@@ -150,6 +172,8 @@ console .log ( app .$ ( 'port' ) );    // 8080
 A plain function is called with the manifest as `this`, the [context](#the-service-context) as first argument, and the remaining arguments after it.
 
 ```js
+import App from '@faddymichel/app';
+
 const app = new App ( {
 
 	$sum: ( context, ... numbers ) => numbers .reduce ( ( a, b ) => a + b, 0 )
@@ -162,6 +186,8 @@ console .log ( app .$ ( 'sum', 1, 2, 3 ) ); // 6
 A class — detected by a non-writable `prototype` — is constructed instead.
 
 ```js
+import App from '@faddymichel/app';
+
 class Counter {
 
 	constructor ( { path }, start = 0 ) {
@@ -189,6 +215,8 @@ Functions are never walked into as manifests, even when they carry `$…` proper
 Any non-null object is the manifest of an inner subapp. The next argument is read as the name of a service inside it, and resolution continues as deep as needed.
 
 ```js
+import App from '@faddymichel/app';
+
 const app = new App ( {
 
 	$math: {
@@ -213,6 +241,8 @@ console .log ( app .$ ( 'math', 'vector', 'length', 3, 4 ) ); // 5
 A manifest may reference itself, in which case no new app is created.
 
 ```js
+import App from '@faddymichel/app';
+
 const manifest = { $ping: () => 'pong' };
 
 manifest .$self = manifest;
@@ -227,6 +257,8 @@ console .log ( app .$ ( 'self', 'self', 'ping' ) ); // 'pong'
 A service whose value is `undefined` or `null` is treated as missing. When the manifest has a function property named `$` — the default service — it is called with the whole original argument list after the context, which makes it a natural router or fallback.
 
 ```js
+import App from '@faddymichel/app';
+
 const app = new App ( {
 
 	$ ( context, name, ... rest ) { return `unknown service '${ name }'` },
@@ -243,6 +275,8 @@ console .log ( app .$ () );           // "unknown service 'undefined'"
 Without a default service, the engine throws.
 
 ```js
+import App from '@faddymichel/app';
+
 const app = new App ( { $math: { $add: ( c, a, b ) => a + b } } );
 
 try { app .$ ( 'math', 'div', 6, 3 ) } catch ( { message } ) { console .log ( message ) };
@@ -259,6 +293,8 @@ Every function or class service receives a frozen context object as its first ar
   - : An array copy of the names walked from the root to reach this service, `[]` at the root. Mutating it has no effect on the engine.
 
 ```js
+import App from '@faddymichel/app';
+
 const app = new App ( {
 
 	$config: { $host: 'localhost', $port: 8080 },
@@ -299,6 +335,8 @@ class Store {
 
 };
 
+const items = [];
+
 const app = new App ( {
 
 	$name: 'todo',
@@ -337,11 +375,12 @@ const app = new App ( {
 
 } );
 
-const items = [];
-
 console .log ( app .$ ( 'todo', 'add', 'write docs' ) ); // 1
 console .log ( app .$ ( 'todo', 'done', 0 ) );           // true
 console .log ( app .$ ( 'todo', 'list' ) );              // [ { title: 'write docs', done: true } ]
+
+try { app .$ ( 'todo', 'remove', 0 ) } catch ( { message } ) { console .log ( message ) };
+// "no todo action 'remove' at [todo]"
 ```
 
 ## Notes
