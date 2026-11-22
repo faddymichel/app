@@ -4,8 +4,9 @@
 export default class App {
 
 #manifest;
+#engine;
 
-constructor ( manifest ) {
+constructor ( { name = '@faddymichel/app', manifest } ) {
 
 // User provides App constructor with a manifest a non-function/non-null object of any class
 // a manifest holds the services provided by this app whether by ownership or inheritance
@@ -14,15 +15,9 @@ if ( manifest === null || typeof manifest !== 'object' )
 throw new TypeError ( 'manifest must be a non-function object of any class' );
 
 this .#manifest = manifest;
+this .#engine = Object .defineProperty ( this .#processor .bind ( this ), 'name', { value: name } );
 
 };
-
-#engine = Object .defineProperty (
-
-this .#processor .bind ( this ),
-'name', { value: '@faddymichel/app' }
-
-);
 
 get $ () { return this .#engine };
 
@@ -53,16 +48,17 @@ static #undefinedService = Symbol ( 'Undefined service name' );
 
 #processor ( ... argv ) {
 
+const { $ } = this;
 const manifest = this .#manifest;
 
 // processor path is private to it and cannot be forged
 // it is copied on entry so that no caller ever sees it mutated
-const path = App .#path ( argv [ 0 ] instanceof App .#Path ? argv .shift () : [] );
+const path = App .#path ( argv [ 0 ] instanceof App .#Path ? argv .shift () : [ $ .name ] );
 
 let [ name, ... rest ] = argv;
 
-if ( name !== undefined && argv .length && typeof name !== 'string' )
-throw new TypeError ( `service name must be a string. Provided is of type ${ typeof name }` );
+if ( name !== undefined && typeof name !== 'string' )
+throw new TypeError ( `Couldn't process request at ${ path.value }: service name must be a string. Provided is of type ${ typeof name }` );
 
 if ( ! argv .length || name === undefined )
 name = App .#undefinedService;
@@ -93,7 +89,7 @@ const context = Object .freeze ( {
 
 $: Object .defineProperty (
 
-this .$ .bind ( this, App .#path ( path ) ),
+$ .bind ( this, App .#path ( path ) ),
 'name', { value: path .value }
 
 ),
@@ -121,7 +117,12 @@ let subapp = service === manifest ? this : this .#cache .get ( service );
 
 if ( ! subapp ) {
 
-subapp = this .spawn ( service );
+subapp = this .spawn ( {
+
+name: path .value,
+manifest: service
+
+} );
 
 if ( ! ( subapp instanceof App ) )
 throw new TypeError ( 'spawn must return an App' );
@@ -130,7 +131,7 @@ this .#cache .set ( service, subapp );
 
 };
 
-if ( name !== '' )
+if ( typeof name === 'string' && name !== '' )
 path .push ( name );
 
 return subapp .$ ( path, ... rest );
@@ -142,10 +143,8 @@ return subapp .$ ( path, ... rest );
 // Service whose value is undefined or null is treated as missing
 // in this case the main service is provided with full argv to be fully free on how to operate this call
 
-if ( typeof manifest .$ === 'function' )
-return this .$ ( path, '', ... argv );
-
-
+if ( manifest .$ !== undefined && manifest .$ !== null )
+return $ ( path, '', ... argv );
 
 if ( typeof name === 'symbol' || name === '' )
 throw new ReferenceError ( `App at ${ path .value } provides no main service` );
