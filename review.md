@@ -29,11 +29,50 @@ Most of what the first review flagged is gone, so this pass is shorter and mostl
 
   Pinned by new tests: subapp names and the error raised by a subapp used outside the tree, a nested default manifest keeping the path `[ 'app' ]` and spawning as `app`, `app .$ ()` and `app .$ ( '' )` reaching an object `$`, an unknown name routed into an object `$`, and a `a → b → a` cycle spawning exactly once. `README.md` now states that a subapp is named after its own path, that the options object carries that path as `name`, and documents the default service as a router.
 
-- **Spawning drops the subapp's own cache.** The engine builds a subapp with `this .spawn ( { name, manifest: service } )` and then does `subapp .#cache = this .#cache`, replacing whatever `WeakMap` that app was already using by the one of the tree it just joined. For an app freshly built by the default `spawn()` this is harmless: its cache only held `manifest → itself`, and the very next line, `this .#cache .set ( service, subapp )`, writes that single entry back into the shared map.
+- **A `spawn()` override that hands back an existing app loses that app's cache.** Every app owns a `WeakMap` that maps `manifest → app`, which is what guarantees that one manifest is wrapped by one app. When the engine walks into a nested manifest it builds the subapp and then overwrites the subapp's map with its own:
 
-  It stops being harmless as soon as an override returns an app that already exists, which is the whole point of `spawn()` being overridable: an app kept in a registry, an app built earlier and handed out again, an app that has already resolved a few nested manifests of its own. A `WeakMap` cannot be read back or merged, so every entry that app had cached is simply dropped on the floor — not invalidated, just unreachable from it.
+  ```js
+  subapp .#cache = this .#cache;
+  ```
 
-  The damage is worse than a lost cache, because the tree then disagrees with itself. The subapp now points at the parent's map, while the grandchildren it spawned before being adopted still point at the old one. A manifest reached from above resolves against the new map and gets a fresh app spawned for it, while the same manifest reached from below resolves against the orphaned map and gets the old one. Two apps for one manifest, in a tree whose shared cache exists precisely to guarantee the opposite — and the split is silent and permanent.
+  For an app that was just built by the default `spawn()` this is harmless: its map held a single entry, `its own manifest → itself`, and the very next line, `this .#cache .set ( service, subapp )`, writes that entry back into the shared map. Nothing is lost.
+
+  It stops being harmless as soon as `spawn()` returns an app that already exists — which is exactly why `spawn()` is overridable: an app kept in a registry, an app built earlier and handed out again, an app that has already resolved nested manifests of its own.
+
+  ```js
+  const inner = { $ping: () => 'pong' };
+  const library = { $inner: inner };
+
+  const shared = new App ( { name: 'shared', manifest: library } );
+
+  shared .$ ( 'inner', 'ping' );   // 'pong' — `shared` now caches `inner → A` in its own map
+
+  class Host extends App {
+
+  	spawn ( options ) {
+
+  		// reuse the app we already have instead of building a new one
+  		return options .manifest === library ? shared : new Host ( options );
+
+  	};
+
+  };
+
+  const host = new Host ( { name: 'host', manifest: { $library: library } } );
+
+  host .$ ( 'library', 'inner', 'ping' );   // 'pong', but `shared` has just lost its map
+  ```
+
+  The moment `host` reaches `library`, it replaces the map of `shared` by its own. A `WeakMap` cannot be read back or merged, so the `inner → A` entry is not invalidated, it is simply unreachable: the next lookup of `inner` spawns a second app `B` for the same manifest.
+
+  The real damage is that the tree then disagrees with itself. `A`, spawned before the adoption, still holds the **old** map, and so do any apps `A` spawned in turn, while `shared` now holds the **new** one:
+
+  ```js
+  shared .$ ( 'inner', 'ping' );   // resolves in the new map → spawns B
+  A .$ ( 'ping' );                 // still alive, still holding the old map
+  ```
+
+  One manifest, two apps, in a tree whose shared cache exists precisely to guarantee the opposite — and the split is silent and permanent.
 
   Since merging is impossible, the fix has to be refusal or ownership. Either mark an app as attached the first time it adopts a tree and throw when a `spawn()` override hands back an app already attached to another one, or stop storing the cache on the app at all and pass the tree — a small object owning the `WeakMap` — to `spawn()`, so a subapp is built into a tree instead of being retrofitted into one. The first keeps the current shape and only adds a guard, the second removes the mutation of a private field of another instance, which is what makes the current code surprising in the first place.
 
