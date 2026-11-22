@@ -101,7 +101,15 @@ Most of what the first review flagged is gone, so this pass is shorter and mostl
   #verify ( manifest ) { return this .#manifest = manifest };
   ```
 
-  One `=` where three were meant. The call assigned the service to the private field of the subapp and returned it, so the guard always saw a non-null object and never fired once. That is worse than a check that does nothing: a careless override was not caught but *granted*, the engine silently re-pointing an app it does not own at the manifest it wanted — the very reach into another instance's private field that the cache fix had just removed. It now reads `===`, and the field is only ever written by the constructor.
+  That line has a single `=` where `===` was meant, so it assigns instead of comparing, and three things follow from it.
+
+  First, no comparison ever happens. The method writes `manifest` into the private field of the subapp and returns what it just assigned. A nested manifest is always a non-null object, so the returned value is always truthy: the guard passes every single time and never rejects anything.
+
+  Second, the check does worse than nothing. An override handing back an app built on another manifest is exactly what this guard exists to catch, yet the assignment rewrites that app's `#manifest` so that it does point at the service the engine wanted. The mistake is made true instead of being reported, and the app is then cached under a manifest it was never built on.
+
+  Third, it brings back what the cache fix had just removed: one app reaching into the private field of another instance to overwrite it, which is how `subapp .#cache = this .#cache` used to split a tree in two.
+
+  It now reads `===`, so `#verify` only ever compares, and `#manifest` is written once, by the constructor.
 
   The other leftover was a single `throw` for two unrelated mistakes. `! ( subapp instanceof App ) || ! subapp .#verify ( service )` cannot be told in one message: either `spawn()` returned something that is not an app, or it returned an app built on another manifest, and the two are not fixed the same way. They are now two guards, the first keeping the message `spawn must return an App` that the tests already pin, the second reading `Couldn't process request at app/inner: spawn must return an App wrapping the manifest it was given`, located like every other engine error. Both run before `this .#cache .set ( service, subapp )`, so a rejected app never enters the tree.
 
