@@ -1,5 +1,6 @@
 // App
 // Faddy Michel <faddymichel@gmail.com> (https://github.com/faddymichel)
+// License: The Unlicense
 
 export default class App {
 
@@ -8,8 +9,8 @@ export default class App {
 
 constructor ( { name = '@faddymichel/app', manifest } ) {
 
-// User provides App constructor with a manifest a non-function/non-null object of any class
-// a manifest holds the services provided by this app whether by ownership or inheritance
+// the App constructor takes a manifest: a non-null, non-function object of any class
+// a manifest holds the services provided by this app, whether owned or inherited
 
 if ( manifest === null || typeof manifest !== 'object' )
 throw new TypeError ( 'manifest must be a non-function object of any class' );
@@ -27,7 +28,7 @@ static #Path = class Path extends Array {
 
 static get [ Symbol .species ] () { return Array }
 
-get value () { return [ '~', ... this ] .map ( String ) .join ( '/' ) };
+get value () { return this .map ( String ) .join ( '/' ) };
 
 };
 
