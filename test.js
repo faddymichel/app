@@ -267,7 +267,7 @@ assert .equal ( spawns, 1 );
 
 } );
 
-test ( 'a subapp is named after its own path', () => {
+test ( 'a subapp is named after the service holding it', () => {
 
 const spawned = [];
 
@@ -293,14 +293,14 @@ manifest: { $inner: { $deep: { $ping: () => 'pong' } } }
 } );
 
 assert .equal ( app .$ ( 'inner', 'deep', 'ping' ), 'pong' );
-assert .deepEqual ( spawned .map ( ( { $ } ) => $ .name ), [ 'app/inner', 'app/inner/deep' ] );
+assert .deepEqual ( spawned .map ( ( { $ } ) => $ .name ), [ 'inner', 'deep' ] );
 
-// a subapp used on its own reports its own path
+// a subapp used on its own reports its own name
 
 assert .throws (
 
 () => spawned [ 0 ] .$ ( 'nope' ),
-{ name: 'ReferenceError', message: 'App at app/inner provides no service named "nope"' }
+{ name: 'ReferenceError', message: 'App at inner provides no service named "nope"' }
 
 );
 
@@ -482,7 +482,10 @@ manifest: { $: { $ping: () => 'pong', $path: ( { path } ) => path } }
 
 assert .equal ( app .$ ( '', 'ping' ), 'pong' );
 assert .deepEqual ( app .$ ( '', 'path' ), [ 'app' ] );
-assert .deepEqual ( spawned .map ( ( { $ } ) => $ .name ), [ 'app' ] );
+
+// reached as the default service, the subapp is named by the empty name that reached it
+
+assert .deepEqual ( spawned .map ( ( { $ } ) => $ .name ), [ '' ] );
 
 } );
 

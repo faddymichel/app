@@ -127,7 +127,7 @@ Whatever the resolved service yields, see [Service kinds](#service-kinds).
 
 Creates the app wrapping a nested manifest. The engine calls it lazily, the first time a nested manifest is reached, and caches the result so a given manifest object always maps to the same subapp.
 
-A subapp is named after its own path: the manifest held by `$inner` of `app` becomes the app named `app/inner`, which is the name it reports in its own error messages, even when it is kept aside and used on its own. A nested manifest reached as the default service adds no segment, so it keeps the name of its parent. Since a manifest is spawned once for the whole tree, the name it gets is the path of the branch that reached it first.
+A subapp is named after the service holding it: the manifest held by `$inner` of `app` becomes the app named `inner`. That name only shows when the subapp is kept aside and used on its own, since paths are walked from the root: reached through its parent, a service inside it still reports `app/inner`. A nested manifest reached as the default service is named by the empty name that reached it. Since a manifest is spawned once for the whole tree, the name it gets is the one of the branch that reached it first.
 
 Override it in subclasses whose constructor has another signature, forwarding the options it receives.
 
@@ -164,7 +164,7 @@ console .log ( 'ping service of the nested manifest:', app .$ ( 'inner', 'ping' 
 #### Parameters
 
 - `options`
-  - : An options object holding the `name` of the subapp — its full path, such as `'app/inner'` — and the nested `manifest` itself, ready to be passed to a constructor.
+  - : An options object holding the `name` of the subapp — the name of the service holding it, such as `'inner'` — and the nested `manifest` itself, ready to be passed to a constructor.
 
 #### Return value
 
@@ -311,7 +311,7 @@ console .log ( 'default service for a missing name:', app .$ ( 'pong' ) );      
 console .log ( 'default service without a name:', app .$ () );                   // "unknown service 'undefined'"
 ```
 
-The default service may itself be a **nested manifest**, in which case the whole original argument list is routed into it: the name that was not found becomes the name of a service inside the inner manifest. Such a manifest adds no segment to the path, so its subapp is named after its parent and services inside it report the parent path.
+The default service may itself be a **nested manifest**, in which case the whole original argument list is routed into it: the name that was not found becomes the name of a service inside the inner manifest. Such a manifest adds no segment to the path, so services inside it report the parent path.
 
 ```js
 import App from '@faddymichel/app';
@@ -471,7 +471,7 @@ try { app .$ ( 'todo', 'remove', 0 ) } catch ( { message } ) { console .log ( 'e
 
 - Lookup walks the prototype chain, so a manifest can inherit services from a base class or another manifest.
 - Subapps are cached per manifest object in a `WeakMap` shared by the whole app tree, so a manifest reached from any branch always resolves to one single app, cycles included, and unreachable manifests stay collectable.
-- A subapp is named after its own path, `app/inner` for the manifest held by `$inner` of `app`, and a nested manifest reached as the default service keeps the name of its parent.
+- A subapp is named after the service holding it, `inner` for the manifest held by `$inner` of `app`, while every path stays rooted at the app name.
 - Error messages locate the app by its path, rooted at the app name: `app` at the root and `app/math` one level in.
 - A non-string name other than `undefined` throws: `Couldn't process request at app: service name must be a string. Provided is of type number`.
 
