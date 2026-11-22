@@ -1,154 +1,98 @@
-# Review — `App`
+# Review of `App`
 
-**Scope:** `index.js`, `test.js`, `README.md`, `examples/*`, `package.json`.
-
-**Verdict:** a genuinely small, coherent library — one file, no dependencies, one idea carried all the way through (*a manifest is an object, `$…` properties are services, objects nest, the path is a private token*). The implementation is careful: the path cannot be forged, subapps are cached in a `WeakMap`, `Symbol.species` keeps path slices plain, and the `new Array ( length )` trap is explicitly avoided. Most of my notes below are about the **API surface and the documentation**, not about broken code. There is one design wart I consider important (#1) and one documentation trap that will bite every first user (#2).
+A read of `index.js`, `test.js`, `README.md`, the examples and `package.json`.
+The design is tight and the code is short, so most of what follows is about edge cases, a couple of real bugs and documentation drift.
 
 ## What works well
 
-- **Single entry point.** `app .$` is a stable bound function, so destructuring it and passing it around just works, and the test suite pins that down.
-- **The private path token.** Making the path an instance of a private `Array` subclass is a neat way to have an internal first parameter that callers cannot spoof, while `[ ... path ]` hands out a harmless plain copy.
-- **Prefix-scoped lookup.** Because the key is `'$' + name`, user-supplied names can never reach `constructor`, `__proto__` or any ordinary property. That is a real security property for a router, and it comes for free.
-- **Lazy, cached subapps.** Nothing is built until a branch is actually walked, and `spawn` is the one seam subclasses need.
-- **Self-reference handling.** `service === manifest ? this : cache .get ( service )` avoids a pointless extra app and makes cyclic manifests safe.
-- **Tests.** ~30 focused cases, including the awkward ones (numeric names, unwritable `prototype`, forged path, inherited services, spawn contract).
+- The whole engine is one `switch` on `typeof service`, which keeps the resolution rules easy to hold in the head.
+- The path is a private `Array` subclass, so it cannot be confused with a user argument and cannot be forged from the outside: only instances the engine itself creates pass the `instanceof` check, and users only ever see a plain copy.
+- Subapps are cached in a `WeakMap`, and a self referencing manifest reuses `this` instead of spawning, so cycles do not allocate forever on a single hop.
+- `spawn()` as the single extension point is the right call: a subclass only has to restate its own constructor signature.
+- Naming the context engine after its path (`~`, `~/server`) is a nice touch for stack traces.
+- Tests cover the documented surface well: primitives, call vs construct, nesting, inheritance, caching, default service, missing services, `spawn` contract.
 
-## Correctness and design
+## Bugs
 
-### 1. The default service has two different signatures — high
+### 1. The internal symbol leaks into the path
 
-Reached directly, `$` receives the arguments after the name:
+When no name is given, `name` becomes `App.#undefinedService`. If the default service is a **nested manifest**, the object branch runs `path.push(name)` because `name !== ''` is true for a symbol:
 
 ```js
-app .$ ( '', 'ping' );   // $ ( context, 'ping' )
+const app = new App ( { $: { $where: ( { path } ) => path } } );
+
+app .$ ();                  // path is [ Symbol ( 'Undefined service name' ) ]
+app .$ ( '', 'where' );     // path is [] — the documented behaviour
 ```
 
-Reached as a fallback, it receives the *name* and then the arguments:
+From there `path.value` renders `~/Symbol(Undefined service name)` in error messages, and any service doing `path.join ( '/' )` throws `TypeError: Cannot convert a Symbol value to a string`.
+
+The symbol does not earn its keep anywhere: `'$' + ''` is already `'$'`, and the final error check already special cases `name === ''`. Dropping it fixes the bug and removes three branches:
 
 ```js
-app .$ ( 'ping' );       // $ ( context, 'ping' )
+if ( ! argv .length || name === undefined )
+name = '';
+
+const key = '$' + name;
+
+// …
+
+if ( name !== '' )
+path .push ( name );
+
+// …
+
+if ( name === '' )
+throw new ReferenceError ( `App at ${ path .value } provides no main service` );
 ```
 
-These two calls are indistinguishable inside `$`, yet they mean opposite things. Worse, `app .$ ()` calls `$ ( context )` with nothing at all, which is why the README has to print `unknown service 'undefined'`.
+### 2. An object default service is not a fallback
 
-The argument list is being overloaded to carry metadata. Put the metadata in the context instead, where it is unambiguous and costs nothing:
-
-```js
-const context = Object .freeze ( { $: …, path: [ ... path ], name } );
-```
-
-Then a router is simply `$ ( { name }, ... arguments )` and the fallback can forward `... rest` only. Adding `context .name` is backwards compatible and I would do it before 1.1.
-
-### 2. An object service can never be a *value* — high (and the docs trap)
-
-Every non-null object is a manifest, full stop. So this, straight from the README and `examples/13`:
+The fallback only fires for a function:
 
 ```js
-$store: new Store
-```
-
-is not "a store service", it is "a sub-manifest with no services". `app .$ ( 'store', 'get', 'k' )` throws `Service 'get' at [App: . store] is missing`. The example gets away with it only because it never calls the store.
-
-Two things to do:
-
-- fix the example (`$store: () => store`, or drop `Store` entirely — it adds nothing to that sample),
-- state the rule explicitly in the README: **to expose an object as a value, wrap it in a function**. This is the single most surprising consequence of the design and it currently appears nowhere.
-
-### 3. Trimming is not applied consistently — medium
-
-`name` is trimmed for the lookup, but the fallback forwards the *raw* `argv`:
-
-```js
+if ( typeof manifest .$ === 'function' )
 return this .$ ( path, '', ... argv );
 ```
 
-so `app .$ ( '  pong  ' )` hands `'  pong  '` to the default service while the engine itself searched for `$pong`. Forwarding the normalised name fixes it, at the cost of turning `app .$ ()` into `$ ( context, '' )` instead of `$ ( context )` — another reason to move the name into the context (#1) and forward `... rest` only.
+So `{ $: { … } }` is reachable by `app.$ ( '', 'ping' )` but never catches a missing name, while `{ $: () => … }` catches everything. The README presents both as "the default service" without saying the routing fallback is function only. Either widen the test to `manifest.$ != null` — the object branch then walks into it with the whole `argv`, which reads naturally as a router — or document the restriction.
 
-### 4. `null` and `undefined` names are not symmetric — low
+### 3. A getter named `$` is evaluated twice
 
-`app .$ ( undefined )` is the default service, `app .$ ( null )` is a `TypeError`. Callers doing `app .$ ( lookup () )` will hit this. Either accept both as "no name", or document the asymmetry next to the trimming note.
+`typeof manifest.$ === 'function'` then `this.$ ( path, '', … )` re-reads `$`. For a manifest whose `$` is an accessor, the getter runs twice per missed lookup. Reading it once into a local and branching on that local is enough.
 
-### 5. The path token does not survive two copies of the package — low
+## Smaller remarks
 
-`argv [ 0 ] instanceof App .#Path` is identity based. If `spawn` ever returns an `App` from a different copy of the module (duplicated `node_modules`, two majors side by side, another realm), the path is read as a service name and the user gets `service name must be a string. Provided is of type object` — an error that points nowhere near the cause. Either brand the path with `Symbol .for ( '@faddymichel/app:path' )`, or document that a subapp must come from the same module instance and say so in the `spawn` section.
+- **Dead condition.** In `name !== undefined && argv.length && typeof name !== 'string'`, `argv.length` can never be `0` when `name !== undefined`. It can go.
+- **`TypeError` without a path.** `service name must be a string…` is the only error that does not say where it happened. Adding `` at ${ path.value } `` would make it as locatable as the others.
+- **`spawn must return an App`** likewise says nothing about which manifest or path produced the bad subapp.
+- **Eager fields.** `#engine` and `#cache` are instance field initialisers, so every `App` allocates a bound function, a `defineProperty` call and a `WeakMap` even when `$` is never touched. Both could be created lazily in the getter / on first nesting.
+- **Eager context.** Every function service call builds a fresh path copy, a bound engine, a `defineProperty` and a frozen object, plus `[ ... path ]`, even for services that ignore their context. Lazy getters on the frozen object would pay only when used.
+- **Cache is per app, not per tree.** With a cycle `a → b → a`, each level spawns a fresh `App` for an already seen manifest, so a long walk through a cycle grows a chain of apps. Sharing one `WeakMap` down the tree (passed at `spawn` time, or kept on the root) would make a given manifest map to one app for the whole graph. Bounded by walk depth today, so low priority, but worth a comment at least.
+- **Root engine name.** `app.$.name` is `'@faddymichel/app'` while the context engine at the same level is named `'~'`. Naming the root engine `'~'` too would make every frame in a trace read as a path.
+- **No accessor for the manifest.** A subclass overriding `spawn()` cannot see its own manifest. A `get manifest ()` (or a protected hook) would help subclasses that decorate.
 
-### 6. Accessor services are read twice on the fallback path — low
+## Documentation drift
 
-When the service is missing, `manifest .$` is read for the `typeof` check and then read again by the recursive call. A manifest exposing `$` as a getter with side effects runs it twice. Hoisting it into a local and switching on that avoids the double read.
+- `README.md` says the engine is "a bound function named `app`"; it is named `@faddymichel/app` (as the test asserts).
+- `examples/11-missing-services-and-the-default-service.js` still comments the old message `"Service 'div' at [App: . math] is missing"`; the thrown message is `App at ~/math provides no service named "div"`. Its log label also differs from the README snippet it mirrors.
+- `README.md` claims a `'   '` name reaches the default service. It does, but only because `$   ` is missing and the **fallback** picks it up, not because blank names are normalised. Worth phrasing as "any unknown name".
+- The difference in what the default service receives is undocumented: as a fallback it gets the whole `argv` (name included), but when asked for explicitly with `''` it gets only the arguments after the name.
+- `examples/13` defines a `Store` class and a `$store` service that is never exercised; either use it or drop it.
 
-### 7. Trivia
+## Test gaps
 
-- `Object .defineProperty ( fn, 'name', { value } )` keeps the original attributes, so `name` stays `configurable: true` — outside code can redefine it. Harmless, but if the name is meant as a diagnostic anchor, pin it.
-- `this .$ .bind ( this, … )` rebinds an already bound function; the `this` argument is a no-op. `this .#engine .bind ( null, path )` says the same thing more honestly.
-- The comment "which makes stack traces readable" deserves a quick check: V8 frequently prints the *compiled* name of a bound function (`bound #processor`) rather than a redefined own `name` property. Worth confirming with a `console .trace ()` inside a nested service before relying on it.
-
-## API ergonomics
-
-### 8. A nested service cannot reach the root
-
-`context .$` only sees siblings, and `context .path` tells a service *where* it is without giving it any way to go there. Today the only workaround is wiring `$root: manifest` by hand (the `$self` test shows the mechanism). A `context .root`, or an absolute form of lookup, would remove a lot of manual wiring in real apps. If this is deliberate — services should not reach upward — say so in the README, because readers will look for it.
-
-### 9. Engine names are inconsistent
-
-`app .$ .name` is `'app'`, but `context .$ .name` for a root service is `'App: .'`. Same object graph, two naming schemes. Pick one.
-
-### 10. `path .value` mixes label and path
-
-`'App: . math'` embedded in `at [App: . math]` reads as doubled punctuation. I would keep `Path` purely structural (`toString()` → `math.vector`) and let the error message supply the framing: `Service 'div' at [math.vector] is missing`.
-
-### 11. Extra arguments are silently dropped
-
-`app .$ ( 'version', 'oops' )` returns `'1.0.0'` and ignores the rest. Lenient is a defensible choice; it just needs one line in the README so it is a choice and not a surprise.
-
-### 12. Subclasses cannot see their own manifest
-
-`#manifest` has no accessor, so a subclass can act on the manifest it was *given* in `spawn` but never inspect its own. A `get manifest ()` (or a protected-by-convention one) would make subclassing meaningfully more useful.
-
-### 13. No introspection, no symbol names
-
-There is no way to ask "does this app have `x`?" without `try`/`catch`, and no way to enumerate services for a CLI or a help screen. A tiny `has ( name )` and `names ()` pair would be cheap. Symbol-keyed services are out by construction — fine, but worth stating.
-
-## Performance
-
-Per function-service call the engine allocates: two `Path` copies, one plain array copy, one bound function, one `defineProperty`, one `Object .freeze`, plus the `map ( String ) .join` behind `path .value` — and that join happens **even when nobody reads the name**. For a hot router that is a lot of garbage for a property lookup. Cheap wins, in order:
-
-- make the engine name lazy (`{ get: () => path .value, configurable: true }`),
-- build `context .path` lazily behind a cached getter,
-- reuse the `Path` instance for the context engine instead of copying it twice.
-
-None of this changes behaviour, and the test suite would catch it if it did.
-
-## Tests
-
-Solid. Gaps I would fill:
-
-- the default service reached directly vs. as a fallback (locks down #1 whichever way it is resolved),
-- a service exposed through a getter, and a manifest that is a `Proxy`,
-- `$` as a nested manifest *and* a missing name — today that throws `ReferenceError` instead of routing, which is correct per the code but undocumented and untested,
-- the same nested manifest object shared by two parent apps (each gets its own subapp — intended, but unpinned),
-- `Object .create ( null )` manifest plus a polluted `Object .prototype .$evil`, to pin the prefix-scoping guarantee,
-- recursion depth / a long path, to pin the `push` spread.
-
-## Documentation
-
-- The object-as-manifest rule (#2) needs its own short section.
-- `examples/12`: `$config` is defined and never used; `$url` reads its siblings. Remove it or make `$url` actually read from `$config`.
-- `examples/13`: `$store` is dead weight and misleading (#2).
-- In the todo example, `` `${ path }` `` stringifies the array with commas (`'a,b'`). Use `path .join ( ' ' )` as the other snippets do.
-- Add the lookup-safety note: names are prefixed with `$`, so untrusted names cannot reach ordinary properties — but inherited properties *are* services, so a polluted `Object .prototype` can inject them; `Object .create ( null )` is the hardened option.
-- Document the trimming/`null` asymmetry together (#3, #4) in **Notes**.
+- The default service as a nested manifest with a path reader (bug 1).
+- `app .$ ( '', 1, 2 )` — arguments forwarded to an explicitly requested default service.
+- An object `$` not catching a missing name (bug 2), to pin whichever behaviour is chosen.
+- A grandparent cycle `a → b → a`, to pin the caching story.
+- A manifest whose `$` is a getter, to pin how many times it is read.
+- `Object.create ( null )` as a nested manifest, and a service named `constructor` / `toString`, to show the `$` prefix keeps lookups safe.
 
 ## Packaging
 
-- No `types` / `.d.ts`. The API is hard to type precisely, but even `$ ( ... argv: any[] ): any` plus the `spawn` signature makes editors useful.
-- `files` ships `test.js` and `examples`. Intentional? If the examples are meant as documentation, keep them; `test.js` could go.
-- Examples resolve `@faddymichel/app` from inside the package thanks to self-reference via `exports` — good. Add a script that runs every example (`node examples/*.js`) and wire it into `npm test`, so a snippet that lies (like #2) fails loudly instead of sitting in the README.
-- Consider `"sideEffects": false` and a `CHANGELOG.md` now that the version is 1.0.0.
+`package.json` is clean: ESM only, `exports`, `engines`, no dependencies. Two optional additions: `"sideEffects": false` for bundlers, and a `types` entry (even a hand written `index.d.ts`) since the call signature is variadic and hard to infer.
 
-## Shortlist
+## Verdict
 
-1. Add `context .name` and settle the default-service signature (#1, #3).
-2. Fix `$store` in the README and `examples/13`, and document objects-are-manifests (#2).
-3. Decide on root/parent access, then document the decision (#8).
-4. Run the examples in CI.
-5. Lazy engine name and lazy `context .path` (performance).
+Solid, small and coherent. Fix the symbol leaking into the path, decide what an object `$` means as a fallback, and realign the README and example 11 with the current error messages; the rest is polish.
