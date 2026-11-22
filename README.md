@@ -110,7 +110,7 @@ app .$ ( name, ... arguments )
 #### Parameters
 
 - `name` <sub>optional</sub>
-  - : The name of the service, without its leading `$`. When omitted, `undefined`, or an empty string, the **default service** (the property named `$`) is requested.
+  - : The name of the service, without its leading `$`. When omitted, `undefined`, or an empty string, the **default service** (the property named `$`) is requested: a missing name is read as the empty name, so the three forms are one and the same request.
 - `arguments` <sub>optional</sub>
   - : Values forwarded to the service. For a nested manifest, the first of them is read as the name of the inner service, and so on.
 
@@ -489,6 +489,7 @@ try { app .$ ( 'todo', 'remove', 0 ) } catch ( { message } ) { console .log ( 'e
 - A subclass constructor must forward the `cache` option to `super`, otherwise its subapps form a tree of their own.
 - A subapp is named after the service holding it, `inner` for the manifest held by `$inner` of `app`, while every path stays rooted at the app name; a nameless branch, such as the default service, names its subapp after the app holding it.
 - The name of an app is a non-empty string, or the default one: anything else throws `name must be a non-empty string`.
+- A missing name is read as the empty name, so `app .$ ()`, `app .$ ( undefined )` and `app .$ ( '' )` are the very same request.
 - Error messages locate the app by its path, rooted at the app name: `app` at the root and `app/math` one level in.
 - A non-string name other than `undefined` throws: `Couldn't process request at app: service name must be a string. Provided is of type number`.
 

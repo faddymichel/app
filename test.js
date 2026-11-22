@@ -562,6 +562,17 @@ assert .equal ( app .$ ( undefined ), 'default' );
 
 } );
 
+test ( 'a missing name is read as the empty name', () => {
+
+const app = create ( { $: ( context, ... argv ) => argv } );
+
+assert .deepEqual ( app .$ (), [] );
+assert .deepEqual ( app .$ ( '' ), [] );
+assert .deepEqual ( app .$ ( undefined ), [] );
+assert .deepEqual ( app .$ ( '', 1, 2 ), [ 1, 2 ] );
+
+} );
+
 test ( 'the default service may be a nested manifest', () => {
 
 const app = create ( { $: { $ping: () => 'pong' } } );

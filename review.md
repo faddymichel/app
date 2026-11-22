@@ -117,7 +117,8 @@ Most of what the first review flagged is gone, so this pass is shorter and mostl
 
 ## Smaller remarks
 
-- **`#undefinedService` is redundant.** Every branch that tests it (`key`, the `path .push` guard, the error choice, the fallback) treats it exactly like `''`. Defaulting `name` to `''` would remove the symbol, the `typeof name === 'symbol'` tests and the `typeof name === 'symbol' ? '' : name` dance.
+- **`#undefinedService` was redundant.** Every branch that tested it — the key, the `path .push` guard, the error choice, the fallback — treated it exactly like `''`. The symbol is gone: a missing name is now read as the empty name, which is the name of the default service, so `key` is a plain `'$' + name`, the `typeof name === 'symbol' ? '' : name` dance disappears, and the two `typeof name === 'symbol'` tests become `name !== ''` and `name === ''`. Nothing changes for a caller, since a missing name, an explicit `undefined` and an empty string were already the same request and are now the same value. Pinned by a test asserting the three forms reach the default service alike, arguments included, and `README.md` now states it, in the parameters of `app .$` and among the notes.
+
 - **`! argv .length ||` is dead.** If `argv` is empty then `name` is already `undefined`, so the first half of the condition never decides anything.
 - **`spawn ( manifest )`** names its parameter `manifest` although it receives the options object; the comment above it repeats the wrong name. Rename to `options` to match the documentation and the subclass examples.
 - **`spawn must return an App`** still says nothing about which manifest or path produced the bad subapp.

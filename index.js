@@ -62,8 +62,6 @@ return path;
 
 };
 
-static #undefinedService = Symbol ( 'Undefined service name' );
-
 #processor ( ... argv ) {
 
 const { $ } = this;
@@ -78,10 +76,12 @@ let [ name, ... rest ] = argv;
 if ( name !== undefined && typeof name !== 'string' )
 throw new TypeError ( `Couldn't process request at ${ path.value }: service name must be a string. Provided is of type ${ typeof name }` );
 
-if ( ! argv .length || name === undefined )
-name = App .#undefinedService;
+// a missing name is read as the empty name, the name of the default service
 
-const key = '$' + ( typeof name === 'symbol' ? '' : name );
+if ( ! argv .length || name === undefined )
+name = '';
+
+const key = '$' + name;
 
 // both owned and Inherited properties are treated as services
 
@@ -134,7 +134,7 @@ break;
 // a nameless branch, the default service, adds no segment to the path
 // and names its subapp after the app holding it, whose path it shares
 
-const named = typeof name === 'string' && name !== '';
+const named = name !== '';
 
 if ( named )
 path .push ( name );
@@ -170,7 +170,7 @@ return subapp .$ ( path, ... rest );
 if ( manifest .$ !== undefined && manifest .$ !== null )
 return $ ( path, '', ... argv );
 
-if ( typeof name === 'symbol' || name === '' )
+if ( name === '' )
 throw new ReferenceError ( `App at ${ path .value } provides no main service` );
 
 throw new ReferenceError ( `App at ${ path .value } provides no service named "${ name }"` );
@@ -186,5 +186,4 @@ spawn ( manifest ) { return new App ( manifest ) };
 #verify ( manifest ) { return this .#manifest === manifest };
 
 };
-
 
