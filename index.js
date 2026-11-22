@@ -128,6 +128,12 @@ case 'object': {
 if ( service === null )
 break;
 
+// the path is extended before the subapp is spawned, so that the subapp is named after its own path
+// an empty or undefined name adds no segment, so a nested default manifest keeps the path of its parent
+
+if ( typeof name === 'string' && name !== '' )
+path .push ( name );
+
 let subapp = this .#cache .get ( service );
 
 if ( ! subapp ) {
@@ -149,9 +155,6 @@ subapp .#cache = this .#cache;
 this .#cache .set ( service, subapp );
 
 };
-
-if ( typeof name === 'string' && name !== '' )
-path .push ( name );
 
 return subapp .$ ( path, ... rest );
 

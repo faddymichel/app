@@ -21,6 +21,8 @@ assert .throws ( () => new App ( { manifest: () => {} } ), TypeError );
 assert .throws ( () => new App ( { manifest: class {} } ), TypeError );
 assert .throws ( () => new App ( { manifest: 'manifest' } ), TypeError );
 assert .throws ( () => new App ( { manifest: 42 } ), TypeError );
+assert .throws ( () => new App ( { manifest: Symbol () } ), TypeError );
+assert .throws ( () => new App ( { manifest: true } ), TypeError );
 
 } );
 
@@ -66,7 +68,7 @@ manifest: { $here: ( { $ } ) => $ .name }
 } );
 
 assert .equal ( app .$ .name, 'app' );
-assert .equal ( app .$ ( 'here' ), '~/app' );
+assert .equal ( app .$ ( 'here' ), 'app' );
 
 } );
 
@@ -77,7 +79,7 @@ const app = create ( { $ping: () => 'pong' } );
 assert .throws (
 
 () => app .$ ( 42 ),
-{ name: 'TypeError', message: "Couldn't process request at ~/app: service name must be a string. Provided is of type number" }
+{ name: 'TypeError', message: "Couldn't process request at app: service name must be a string. Provided is of type number" }
 
 );
 
@@ -265,6 +267,67 @@ assert .equal ( spawns, 1 );
 
 } );
 
+test ( 'a subapp is named after its own path', () => {
+
+const spawned = [];
+
+class Named extends App {
+
+spawn ( options ) {
+
+const subapp = new Named ( options );
+
+spawned .push ( subapp );
+
+return subapp;
+
+};
+
+};
+
+const app = new Named ( {
+
+name: 'app',
+manifest: { $inner: { $deep: { $ping: () => 'pong' } } }
+
+} );
+
+assert .equal ( app .$ ( 'inner', 'deep', 'ping' ), 'pong' );
+assert .deepEqual ( spawned .map ( ( { $ } ) => $ .name ), [ 'app/inner', 'app/inner/deep' ] );
+
+// a subapp used on its own reports its own path
+
+assert .throws (
+
+() => spawned [ 0 ] .$ ( 'nope' ),
+{ name: 'ReferenceError', message: 'App at app/inner provides no service named "nope"' }
+
+);
+
+} );
+
+test ( 'a cycle resolves back to the very same apps', () => {
+
+let spawns = 0;
+
+class Counted extends App {
+
+spawn ( options ) { spawns ++; return new Counted ( options ) };
+
+};
+
+const a = { $ping: () => 'pong' };
+const b = { $a: a };
+
+a .$b = b;
+
+const app = new Counted ( { name: 'app', manifest: a } );
+
+assert .equal ( app .$ ( 'b', 'a', 'b', 'a', 'ping' ), 'pong' );
+assert .equal ( spawns, 1 );
+
+} );
+
 // inheritance
 
 test ( 'inherited properties are services too', () => {
@@ -316,8 +379,8 @@ $deep: { $here ( { $ } ) { return $ .name } }
 
 } );
 
-assert .equal ( app .$ ( 'here' ), '~/app' );
-assert .equal ( app .$ ( 'deep', 'here' ), '~/app/deep' );
+assert .equal ( app .$ ( 'here' ), 'app' );
+assert .equal ( app .$ ( 'deep', 'here' ), 'app/deep' );
 
 } );
 
@@ -348,7 +411,7 @@ const app = create ( { $path: ( { path } ) => path } );
 assert .throws (
 
 () => app .$ ( [ 'forged' ], 'path' ),
-{ name: 'TypeError', message: "Couldn't process request at ~/app: service name must be a string. Provided is of type object" }
+{ name: 'TypeError', message: "Couldn't process request at app: service name must be a string. Provided is of type object" }
 
 );
 
@@ -392,15 +455,65 @@ assert .equal ( app .$ ( '', 'ping' ), 'pong' );
 
 } );
 
-test ( 'the default service of a nested manifest knows its path', () => {
+test ( 'a nested default manifest keeps the path of its parent', () => {
 
-const app = create ( {
+const spawned = [];
 
-$todo: { $ ( { path }, name ) { return `${ path .join ( '/' ) }:${ name }` } }
+class Named extends App {
+
+spawn ( options ) {
+
+const subapp = new Named ( options );
+
+spawned .push ( subapp );
+
+return subapp;
+
+};
+
+};
+
+const app = new Named ( {
+
+name: 'app',
+manifest: { $: { $ping: () => 'pong', $path: ( { path } ) => path } }
 
 } );
 
-assert .equal ( app .$ ( 'todo', 'drop' ), 'app/todo:drop' );
+assert .equal ( app .$ ( '', 'ping' ), 'pong' );
+assert .deepEqual ( app .$ ( '', 'path' ), [ 'app' ] );
+assert .deepEqual ( spawned .map ( ( { $ } ) => $ .name ), [ 'app' ] );
+
+} );
+
+test ( 'a nested default manifest is reached without a name', () => {
+
+const app = create ( { $: { $: ( context, ... argv ) => argv } } );
+
+assert .deepEqual ( app .$ (), [] );
+assert .deepEqual ( app .$ ( '' ), [] );
+
+} );
+
+test ( 'a nested default manifest catches missing names as a router', () => {
+
+const app = create ( {
+
+$: {
+
+$list: ( context, ... argv ) => [ 'list', ... argv ],
+
+$ ( { path }, name ) { return `${ path .join ( '/' ) }:${ name }` }
+
+},
+
+$ping: () => 'pong'
+
+} );
+
+assert .equal ( app .$ ( 'ping' ), 'pong' );
+assert .deepEqual ( app .$ ( 'list', 1, 2 ), [ 'list', 1, 2 ] );
+assert .equal ( app .$ ( 'unknown', 3 ), 'app:unknown' );
 
 } );
 
@@ -413,7 +526,7 @@ const app = create ( { $nothing: null, $nada: undefined } );
 assert .throws (
 
 () => app .$ ( 'nothing' ),
-{ name: 'ReferenceError', message: 'App at ~/app provides no service named "nothing"' }
+{ name: 'ReferenceError', message: 'App at app provides no service named "nothing"' }
 
 );
 
@@ -430,7 +543,7 @@ const app = create ( { $math: { $add: ( context, a, b ) => a + b } } );
 assert .throws (
 
 () => app .$ ( 'math', 'div', 6, 3 ),
-{ name: 'ReferenceError', message: 'App at ~/app/math provides no service named "div"' }
+{ name: 'ReferenceError', message: 'App at app/math provides no service named "div"' }
 
 );
 
@@ -474,7 +587,7 @@ logger: logs
 
 } );
 
-assert .equal ( app .$ ( 'inner', 'spy' ) .name, '~/app/inner' );
+assert .equal ( app .$ ( 'inner', 'spy' ) .name, 'app/inner' );
 assert .equal ( app .spawn ( { manifest: {} } ) .logger, logs );
 
 } );
