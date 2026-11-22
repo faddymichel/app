@@ -727,6 +727,53 @@ assert .throws (
 
 } );
 
+test ( 'spawn must return an App wrapping the manifest it was given', () => {
+
+const inner = { $ping: () => 'pong' };
+const other = { $ping: () => 'other' };
+
+class Wrong extends App {
+
+spawn ( { name, cache } ) { return new App ( { name, manifest: other, cache } ) };
+
+};
+
+const app = new Wrong ( { name: 'app', manifest: { $inner: inner } } );
+
+assert .throws (
+
+() => app .$ ( 'inner', 'ping' ),
+{ name: 'TypeError', message: "Couldn't process request at app/inner: spawn must return an App wrapping the manifest it was given" }
+
+);
+
+} );
+
+test ( 'an app wrapping another manifest is neither cached nor rewritten', () => {
+
+const inner = { $ping: () => 'pong' };
+const other = { $ping: () => 'other' };
+const cache = new WeakMap;
+
+const stranger = new App ( { name: 'stranger', manifest: other } );
+
+class Wrong extends App {
+
+spawn () { return stranger };
+
+};
+
+const app = new Wrong ( { name: 'app', manifest: { $inner: inner }, cache } );
+
+assert .throws ( () => app .$ ( 'inner', 'ping' ), TypeError );
+
+// the rejected app still wraps the manifest it was built on, and nothing was cached for `inner`
+
+assert .equal ( stranger .$ ( 'ping' ), 'other' );
+assert .equal ( cache .get ( inner ), undefined );
+
+} );
+
 // a small application
 
 test ( 'a small application works end to end', () => {

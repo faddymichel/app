@@ -91,7 +91,21 @@ Most of what the first review flagged is gone, so this pass is shorter and mostl
 
   Reflected in the tests: a non-`WeakMap` cache is rejected, an app registers itself in the cache it is given, two roots sharing a cache share their subapps, `spawn()` receives the cache of the tree and the very same one at every depth, and the scenario above — an override handing back an existing app — spawns exactly once and leaves that app resolving in its own cache. The `LoggedApp` subclass of the test and of `README.md` now forwards `cache` to `super`, since a constructor that rewrites the options and drops it silently starts a tree of its own. `README.md` documents the `cache` option, its `TypeError`, the cache carried by `spawn ( options )`, and the one-app-per-manifest-per-cache guarantee.
 
-- **Nothing checks that the spawned app wraps the manifest it was asked for.** A careless override can map `service → app-of-something-else` into the shared cache, and the mistake is then permanent for the whole tree. A `get manifest ()` accessor would make the check a one-liner.
+- **Nothing checked that the spawned app wraps the manifest it was asked for.** A careless override could map `service → app-of-something-else` into the shared cache, and the mistake was then permanent for the whole tree.
+
+  The fix in place asks the subapp instead of opening the manifest up: the engine calls a private method on the app it was just handed, and caches it only once that app confirms it wraps the very manifest it was spawned for. That is the better of the two roads — a `get manifest ()` accessor would hand every caller the object an app is built on just so the engine can compare two references — and the private brand even carries a bonus, since an object faking `instanceof App` through `Symbol .hasInstance` cannot answer the call at all.
+
+  The method as written, though, compared nothing:
+
+  ```js
+  #verify ( manifest ) { return this .#manifest = manifest };
+  ```
+
+  One `=` where three were meant. The call assigned the service to the private field of the subapp and returned it, so the guard always saw a non-null object and never fired once. That is worse than a check that does nothing: a careless override was not caught but *granted*, the engine silently re-pointing an app it does not own at the manifest it wanted — the very reach into another instance's private field that the cache fix had just removed. It now reads `===`, and the field is only ever written by the constructor.
+
+  The other leftover was a single `throw` for two unrelated mistakes. `! ( subapp instanceof App ) || ! subapp .#verify ( service )` cannot be told in one message: either `spawn()` returned something that is not an app, or it returned an app built on another manifest, and the two are not fixed the same way. They are now two guards, the first keeping the message `spawn must return an App` that the tests already pin, the second reading `Couldn't process request at app/inner: spawn must return an App wrapping the manifest it was given`, located like every other engine error. Both run before `this .#cache .set ( service, subapp )`, so a rejected app never enters the tree.
+
+  Pinned by two tests: an override handing back an app built on another manifest throws with that message, and after the throw nothing is cached for the manifest while the rejected app still answers for its own — which is exactly what the assignment bug broke. `README.md` adds the new `TypeError` to the exceptions of `app .$`, states in `spawn ( options )` and in its return value that the app must wrap the manifest it was given, and notes among the rules of the tree that a subapp is cached only once checked.
 
 ## Smaller remarks
 

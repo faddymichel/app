@@ -148,6 +148,12 @@ subapp = this .spawn ( { name: named ? name : $ .name, manifest: service, cache:
 if ( ! ( subapp instanceof App ) )
 throw new TypeError ( 'spawn must return an App' );
 
+// a subapp is adopted only once it confirms it wraps the very manifest it was spawned for
+// so that a careless override cannot map a manifest to the app of another one, for the whole life of the tree
+
+if ( ! subapp .#verify ( service ) )
+throw new TypeError ( `Couldn't process request at ${ path .value }: spawn must return an App wrapping the manifest it was given` );
+
 this .#cache .set ( service, subapp );
 
 };
@@ -174,6 +180,10 @@ throw new ReferenceError ( `App at ${ path .value } provides no service named "$
 // classes that extends `App` should override `App .prototype .spawn ( manifest )` so that new subapps can be constructed using `App` subclasse constructor with the desired function signature
 
 spawn ( manifest ) { return new App ( manifest ) };
+
+// `#verify` answers whether this app wraps the given manifest, so the engine can check a spawned app without the manifest ever leaving the app
+
+#verify ( manifest ) { return this .#manifest === manifest };
 
 };
 
