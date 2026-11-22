@@ -7,6 +7,10 @@ export default class App {
 #manifest;
 #engine;
 
+// the constructor builds the app around its manifest
+// `name` is the label given to the engine function and is used as the root of every service path
+// `manifest` is validated here because every later lookup assumes it is an object
+
 constructor ( { name = '@faddymichel/app', manifest } ) {
 
 // the App constructor takes a manifest: a non-null, non-function object of any class
