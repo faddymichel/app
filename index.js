@@ -32,7 +32,7 @@ static #Path = class Path extends Array {
 
 static get [ Symbol .species ] () { return Array }
 
-get value () { return [ '@faddymichel/app: .', ... this ] .map ( String ) .join ( ' ' ) };
+get value () { return [ '~', ... this ] .map ( String ) .join ( '/' ) };
 
 };
 
@@ -145,10 +145,12 @@ return subapp .$ ( path, ... rest );
 if ( typeof manifest .$ === 'function' )
 return this .$ ( path, '', ... argv );
 
-if ( typeof name === 'symbol' || name === '' )
-throw new ReferenceError ( `${ path .value } provides no main service` );
 
-throw new ReferenceError ( `${ path .value } provides no service named "${ name }"` );
+
+if ( typeof name === 'symbol' || name === '' )
+throw new ReferenceError ( `App at ${ path .value } provides no main service` );
+
+throw new ReferenceError ( `App at ${ path .value } provides no service named "${ name }"` );
 
 };
 

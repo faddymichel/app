@@ -88,7 +88,7 @@ app .$ ( name, ... arguments )
 #### Parameters
 
 - `name` <sub>optional</sub>
-  - : The name of the service, without its leading `$`. The string is trimmed before lookup. When omitted, `undefined`, or an empty string, the **default service** (the property named `$`) is requested.
+  - : The name of the service, without its leading `$`. When omitted, `undefined`, or an empty string, the **default service** (the property named `$`) is requested.
 - `arguments` <sub>optional</sub>
   - : Values forwarded to the service. For a nested manifest, the first of them is read as the name of the inner service, and so on.
 
@@ -103,7 +103,9 @@ Whatever the resolved service yields, see [Service kinds](#service-kinds).
 - `TypeError`
   - : Thrown if [`spawn()`](#appprototypespawn--manifest-) does not return an `App`.
 - `ReferenceError`
-  - : Thrown if the service is missing and the manifest has no default service.
+  - : Thrown if a named service is missing and the manifest has no default service: `App at ~/math provides no service named "div"`.
+- `ReferenceError`
+  - : Thrown if the default service is requested — no name, `undefined`, or an empty string — and the manifest has none: `App at ~ provides no main service`.
 
 ## Instance methods
 
@@ -268,15 +270,18 @@ console .log ( 'default service for a missing name:', app .$ ( 'pong' ) );      
 console .log ( 'default service without a name:', app .$ () );                   // "unknown service 'undefined'"
 ```
 
-Without a default service, the engine throws.
+Without a default service, the engine throws, with a message that tells a missing named service from a missing default one.
 
 ```js
 import App from '@faddymichel/app';
 
 const app = new App ( { $math: { $add: ( c, a, b ) => a + b } } );
 
-try { app .$ ( 'math', 'div', 6, 3 ) } catch ( { message } ) { console .log ( 'error message for a missing service:', message ) };
-// "Service 'div' at [App: . math] is missing"
+try { app .$ ( 'math', 'div', 6, 3 ) } catch ( { message } ) { console .log ( 'error message for a missing named service:', message ) };
+// 'App at ~/math provides no service named "div"'
+
+try { app .$ () } catch ( { message } ) { console .log ( 'error message for a missing default service:', message ) };
+// 'App at ~ provides no main service'
 ```
 
 ## The service context
@@ -284,7 +289,7 @@ try { app .$ ( 'math', 'div', 6, 3 ) } catch ( { message } ) { console .log ( 'e
 Every function or class service receives a frozen context object as its first argument.
 
 - `context.$`
-  - : An engine bound to the manifest the service lives in, so sibling services are reached by their bare name. Its `name` is the current path, which makes stack traces readable.
+  - : An engine bound to the manifest the service lives in, so sibling services are reached by their bare name. Its `name` is the current path, `~` at the root and `~/server` inside `server`, which makes stack traces readable.
 - `context.path`
   - : An array copy of the names walked from the root to reach this service, `[]` at the root. Mutating it has no effect on the engine.
 
@@ -381,9 +386,9 @@ try { app .$ ( 'todo', 'remove', 0 ) } catch ( { message } ) { console .log ( 'e
 
 ## Notes
 
-- Service names are trimmed, so `app .$ ( ' greet ' )` and `app .$ ( 'greet' )` are the same call.
 - Lookup walks the prototype chain, so a manifest can inherit services from a base class or another manifest.
 - Subapps are cached per manifest object in a `WeakMap`, so repeated navigation never rebuilds them and unreachable manifests stay collectable.
+- Error messages locate the app by its path, `~` at the root and `~/math` one level in.
 - A non-string name other than `undefined` throws: `service name must be a string. Provided is of type number`.
 
 ## Tests
