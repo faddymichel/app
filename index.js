@@ -22,12 +22,19 @@ throw new TypeError ( 'manifest must be a non-function object of any class' );
 this .#manifest = manifest;
 this .#engine = Object .defineProperty ( this .#processor .bind ( this ), 'name', { value: name } );
 
+// the app registers itself so that any branch reaching this manifest resolves back to this very app
+
+this .#cache .set ( manifest, this );
+
 };
 
 // `$` exposes the engine: the bound processor function that resolves service names against the manifest
 // it is the only public entry point, so the manifest and the cache stay private while callers keep a plain function to call
 
 get $ () { return this .#engine };
+
+// the cache is shared across the whole app tree: a spawned subapp drops its own cache and adopts its parent's one
+// this way a manifest reached from any branch always resolves to one single app, cycles included
 
 #cache = new WeakMap;
 
@@ -121,7 +128,7 @@ case 'object': {
 if ( service === null )
 break;
 
-let subapp = service === manifest ? this : this .#cache .get ( service );
+let subapp = this .#cache .get ( service );
 
 if ( ! subapp ) {
 
@@ -134,6 +141,10 @@ manifest: service
 
 if ( ! ( subapp instanceof App ) )
 throw new TypeError ( 'spawn must return an App' );
+
+// the fresh subapp joins the tree cache, then it is registered in it
+
+subapp .#cache = this .#cache;
 
 this .#cache .set ( service, subapp );
 
