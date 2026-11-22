@@ -13,35 +13,41 @@ const items = [];
 
 const app = new App ( {
 
-	$name: 'todo',
+	name: 'app',
 
-	$store: new Store,
+	manifest: {
 
-	$todo: {
+		$name: 'todo',
 
-		$add ( { $ }, title ) {
+		$store: new Store,
 
-			const list = $ ( 'list' );
+		$todo: {
 
-			list .push ( { title, done: false } );
+			$add ( { $ }, title ) {
 
-			return list .length;
+				const list = $ ( 'list' );
 
-		},
+				list .push ( { title, done: false } );
 
-		$done ( { $ }, index ) {
+				return list .length;
 
-			$ ( 'list' ) [ index ] .done = true;
+			},
 
-			return true;
+			$done ( { $ }, index ) {
 
-		},
+				$ ( 'list' ) [ index ] .done = true;
 
-		$list: () => items,
+				return true;
 
-		$ ( { path }, name ) {
+			},
 
-			throw new ReferenceError ( `no todo action '${ name }' at [${ path }]` );
+			$list: () => items,
+
+			$ ( { path }, name ) {
+
+				throw new ReferenceError ( `no todo action '${ name }' at [${ path }]` );
+
+			}
 
 		}
 
@@ -54,4 +60,4 @@ console .log ( 'is the first todo marked as done?', app .$ ( 'todo', 'done', 0 )
 console .log ( 'todo list:', app .$ ( 'todo', 'list' ) );                                     // [ { title: 'write docs', done: true } ]
 
 try { app .$ ( 'todo', 'remove', 0 ) } catch ( { message } ) { console .log ( 'error message for an unknown todo action:', message ) };
-// "no todo action 'remove' at [todo]"
+// "no todo action 'remove' at [app,todo]"

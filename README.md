@@ -2,16 +2,22 @@
 
 A tiny engine that turns a plain manifest object into an app of nested services.
 
-A **manifest** is any non-null, non-function object. Every property of it whose name starts with `$` is a **service**. An `App` wraps a manifest and exposes a single callable entry point, `app.$`, that resolves a service by name, walks into nested manifests, and calls or constructs functions with a frozen context.
+A **manifest** is any non-null, non-function object. Every property of it whose name starts with `$` is a **service**. An `App` wraps a manifest, carries a **name** that roots every service path, and exposes a single callable entry point, `app.$`, that resolves a service by name, walks into nested manifests, and calls or constructs functions with a frozen context.
 
 ```js
 import App from '@faddymichel/app';
 
 const app = new App ( {
 
-	$name: 'demo',
+	name: 'demo',
 
-	$greet ( { $ }, who = 'world' ) { return `Hello ${ who }, from ${ $ ( 'name' ) }` }
+	manifest: {
+
+		$name: 'demo',
+
+		$greet ( { $ }, who = 'world' ) { return `Hello ${ who }, from ${ $ ( 'name' ) }` }
+
+	}
 
 } );
 
@@ -30,19 +36,23 @@ The package is ESM only and requires Node.js 18 or later.
 
 ## Constructor
 
-### `new App ( manifest )`
+### `new App ( { name, manifest } )`
 
 Creates an app around a manifest.
 
 #### Parameters
 
+- `name` <sub>optional</sub>
+  - : The name of the app. It is given to the engine function and used as the root of every service path. Defaults to `'@faddymichel/app'`.
 - `manifest`
   - : An object of any class holding the services of the app. Both own and inherited properties are looked up, so class instances and objects created with `Object.create()` work as manifests.
 
 #### Exceptions
 
 - `TypeError`
-  - : Thrown if `manifest` is `null`, a function, or a primitive.
+  - : Thrown if no options object is given, or if it is `null`.
+- `TypeError`
+  - : Thrown if `manifest` is missing, `null`, a function, or a primitive.
 
 ```js
 import App from '@faddymichel/app';
@@ -53,28 +63,32 @@ class Services {
 
 };
 
-try { new App ( null ) } catch ( { message } ) { console .log ( 'error message for a null manifest:', message ) };   // 'manifest must be a non-function object of any class'
-try { new App ( () => {} ) } catch ( { name } ) { console .log ( 'error name for a function manifest:', name ) };     // 'TypeError'
+try { new App ( { manifest: null } ) } catch ( { message } ) { console .log ( 'error message for a null manifest:', message ) };   // 'manifest must be a non-function object of any class'
+try { new App ( { manifest: () => {} } ) } catch ( { name } ) { console .log ( 'error name for a function manifest:', name ) };    // 'TypeError'
+try { new App () } catch ( { name } ) { console .log ( 'error name for a missing options object:', name ) };                       // 'TypeError'
 
-console .log ( 'is a class instance a valid manifest?', new App ( new Services () ) instanceof App );                 // true, inherited `$…` properties are services
-console .log ( 'name service of the class instance:', new App ( new Services () ) .$ ( 'name' ) );                    // 'services'
+const app = new App ( { name: 'services', manifest: new Services () } );
+
+console .log ( 'is a class instance a valid manifest?', app instanceof App );                                                      // true, inherited `$…` properties are services
+console .log ( 'name service of the class instance:', app .$ ( 'name' ) );                                                         // 'services'
 ```
 
 ## Instance properties
 
 ### `App.prototype.$`
 
-A read-only getter returning the engine: a bound function named `app` that resolves services. The same function object is returned on every access, so it can be destructured and passed around freely.
+A read-only getter returning the engine: a bound function named after the app that resolves services. The same function object is returned on every access, so it can be destructured and passed around freely.
 
 ```js
 import App from '@faddymichel/app';
 
-const app = new App ( { $greet: () => 'Hello world' } );
+const app = new App ( { name: 'app', manifest: { $greet: () => 'Hello world' } } );
 
 const { $ } = app;
 
 console .log ( 'greet service from the destructured engine:', $ ( 'greet' ) );   // 'Hello world'
 console .log ( 'is the engine always the same function?', $ === app .$ );        // true
+console .log ( 'name of the engine:', $ .name );                                 // 'app'
 ```
 
 #### Syntax
@@ -99,21 +113,21 @@ Whatever the resolved service yields, see [Service kinds](#service-kinds).
 #### Exceptions
 
 - `TypeError`
-  - : Thrown if `name` is given but is not a string.
+  - : Thrown if `name` is given but is not a string: `Couldn't process request at app: service name must be a string. Provided is of type number`.
 - `TypeError`
-  - : Thrown if [`spawn()`](#appprototypespawn--manifest-) does not return an `App`.
+  - : Thrown if [`spawn()`](#appprototypespawn--options-) does not return an `App`: `spawn must return an App`.
 - `ReferenceError`
-  - : Thrown if a named service is missing and the manifest has no default service: `App at ~/math provides no service named "div"`.
+  - : Thrown if a named service is missing and the manifest has no default service: `App at app/math provides no service named "div"`.
 - `ReferenceError`
-  - : Thrown if the default service is requested — no name, `undefined`, or an empty string — and the manifest has none: `App at ~ provides no main service`.
+  - : Thrown if the default service is requested — no name, `undefined`, or an empty string — and the manifest has none: `App at app provides no main service`.
 
 ## Instance methods
 
-### `App.prototype.spawn ( manifest )`
+### `App.prototype.spawn ( options )`
 
 Creates the app wrapping a nested manifest. The engine calls it lazily, the first time a nested manifest is reached, and caches the result so a given manifest object always maps to the same subapp.
 
-Override it in subclasses whose constructor has another signature.
+Override it in subclasses whose constructor has another signature, forwarding the options it receives.
 
 ```js
 import App from '@faddymichel/app';
@@ -122,27 +136,33 @@ class LoggedApp extends App {
 
 	#logger;
 
-	constructor ( manifest, logger ) {
+	constructor ( { name, manifest, logger } ) {
 
-		super ( manifest );
+		super ( { name, manifest } );
 
 		this .#logger = logger;
 
 	};
 
-	spawn ( manifest ) { return new LoggedApp ( manifest, this .#logger ) };
+	spawn ( options ) { return new LoggedApp ( { ... options, logger: this .#logger } ) };
 
 };
 
-const app = new LoggedApp ( { $inner: { $ping: () => 'pong' } }, console );
+const app = new LoggedApp ( {
+
+	name: 'app',
+	manifest: { $inner: { $ping: () => 'pong' } },
+	logger: console
+
+} );
 
 console .log ( 'ping service of the nested manifest:', app .$ ( 'inner', 'ping' ) ); // 'pong'
 ```
 
 #### Parameters
 
-- `manifest`
-  - : The nested manifest to wrap.
+- `options`
+  - : An options object holding the `name` of the app the nested manifest was reached from and the nested `manifest` itself, ready to be passed to a constructor.
 
 #### Return value
 
@@ -159,7 +179,7 @@ Booleans, numbers, bigints, strings and symbols are returned as they are.
 ```js
 import App from '@faddymichel/app';
 
-const app = new App ( { $version: '1.0.0', $port: 8080 } );
+const app = new App ( { name: 'app', manifest: { $version: '1.0.0', $port: 8080 } } );
 
 console .log ( 'version service:', app .$ ( 'version' ) ); // '1.0.0'
 console .log ( 'port service:', app .$ ( 'port' ) );       // 8080
@@ -174,7 +194,13 @@ import App from '@faddymichel/app';
 
 const app = new App ( {
 
-	$sum: ( context, ... numbers ) => numbers .reduce ( ( a, b ) => a + b, 0 )
+	name: 'app',
+
+	manifest: {
+
+		$sum: ( context, ... numbers ) => numbers .reduce ( ( a, b ) => a + b, 0 )
+
+	}
 
 } );
 
@@ -199,10 +225,11 @@ class Counter {
 
 };
 
-const app = new App ( { $counter: Counter } );
+const app = new App ( { name: 'app', manifest: { $counter: Counter } } );
 
 const counter = app .$ ( 'counter', 10 );
 
+console .log ( 'path of the counter service:', counter .path );               // [ 'app' ]
 console .log ( 'counter value after one increment:', counter .increment () ); // 11
 ```
 
@@ -217,14 +244,20 @@ import App from '@faddymichel/app';
 
 const app = new App ( {
 
-	$math: {
+	name: 'app',
 
-		$add: ( context, a, b ) => a + b,
-		$mul: ( context, a, b ) => a * b,
+	manifest: {
 
-		$vector: {
+		$math: {
 
-			$length: ( context, x, y ) => Math .hypot ( x, y )
+			$add: ( context, a, b ) => a + b,
+			$mul: ( context, a, b ) => a * b,
+
+			$vector: {
+
+				$length: ( context, x, y ) => Math .hypot ( x, y )
+
+			}
 
 		}
 
@@ -245,23 +278,29 @@ const manifest = { $ping: () => 'pong' };
 
 manifest .$self = manifest;
 
-const app = new App ( manifest );
+const app = new App ( { name: 'app', manifest } );
 
 console .log ( 'ping service reached through the self references:', app .$ ( 'self', 'self', 'ping' ) ); // 'pong'
 ```
 
 ### Missing services and the default service
 
-A service whose value is `undefined` or `null` is treated as missing. When the manifest has a function property named `$` — the default service — it is called with the whole original argument list after the context, which makes it a natural router or fallback.
+A service whose value is `undefined` or `null` is treated as missing. When the manifest has a property named `$` — the default service — it is called with the whole original argument list after the context, which makes it a natural router or fallback.
 
 ```js
 import App from '@faddymichel/app';
 
 const app = new App ( {
 
-	$ ( context, name, ... rest ) { return `unknown service '${ name }'` },
+	name: 'app',
 
-	$ping: () => 'pong'
+	manifest: {
+
+		$ ( context, name, ... rest ) { return `unknown service '${ name }'` },
+
+		$ping: () => 'pong'
+
+	}
 
 } );
 
@@ -275,13 +314,13 @@ Without a default service, the engine throws, with a message that tells a missin
 ```js
 import App from '@faddymichel/app';
 
-const app = new App ( { $math: { $add: ( c, a, b ) => a + b } } );
+const app = new App ( { name: 'app', manifest: { $math: { $add: ( c, a, b ) => a + b } } } );
 
 try { app .$ ( 'math', 'div', 6, 3 ) } catch ( { message } ) { console .log ( 'error message for a missing named service:', message ) };
-// 'App at ~/math provides no service named "div"'
+// 'App at app/math provides no service named "div"'
 
 try { app .$ () } catch ( { message } ) { console .log ( 'error message for a missing default service:', message ) };
-// 'App at ~ provides no main service'
+// 'App at app provides no main service'
 ```
 
 ## The service context
@@ -289,29 +328,35 @@ try { app .$ () } catch ( { message } ) { console .log ( 'error message for a mi
 Every function or class service receives a frozen context object as its first argument.
 
 - `context.$`
-  - : An engine bound to the manifest the service lives in, so sibling services are reached by their bare name. Its `name` is the current path, `~` at the root and `~/server` inside `server`, which makes stack traces readable.
+  - : An engine bound to the manifest the service lives in, so sibling services are reached by their bare name. Its `name` is the current path, the app name at the root and `app/server` inside `server`, which makes stack traces readable.
 - `context.path`
-  - : An array copy of the names walked from the root to reach this service, `[]` at the root. Mutating it has no effect on the engine.
+  - : An array copy of the names walked to reach this service, starting with the app name, so `[ 'app' ]` at the root. Mutating it has no effect on the engine.
 
 ```js
 import App from '@faddymichel/app';
 
 const app = new App ( {
 
-	$config: { $host: 'localhost', $port: 8080 },
+	name: 'app',
 
-	$server: {
+	manifest: {
 
-		$url ( { $, path } ) {
+		$config: { $host: 'localhost', $port: 8080 },
 
-			console .log ( 'path of the url service:', path ); // [ 'server' ]
+		$server: {
 
-			return `http://${ $ ( 'host' ) }:${ $ ( 'port' ) }`;
+			$url ( { $, path } ) {
 
-		},
+				console .log ( 'path of the url service:', path ); // [ 'app', 'server' ]
 
-		$host: 'localhost',
-		$port: 8080
+				return `http://${ $ ( 'host' ) }:${ $ ( 'port' ) }`;
+
+			},
+
+			$host: 'localhost',
+			$port: 8080
+
+		}
 
 	}
 
@@ -340,35 +385,41 @@ const items = [];
 
 const app = new App ( {
 
-	$name: 'todo',
+	name: 'app',
 
-	$store: new Store,
+	manifest: {
 
-	$todo: {
+		$name: 'todo',
 
-		$add ( { $ }, title ) {
+		$store: new Store,
 
-			const list = $ ( 'list' );
+		$todo: {
 
-			list .push ( { title, done: false } );
+			$add ( { $ }, title ) {
 
-			return list .length;
+				const list = $ ( 'list' );
 
-		},
+				list .push ( { title, done: false } );
 
-		$done ( { $ }, index ) {
+				return list .length;
 
-			$ ( 'list' ) [ index ] .done = true;
+			},
 
-			return true;
+			$done ( { $ }, index ) {
 
-		},
+				$ ( 'list' ) [ index ] .done = true;
 
-		$list: () => items,
+				return true;
 
-		$ ( { path }, name ) {
+			},
 
-			throw new ReferenceError ( `no todo action '${ name }' at [${ path }]` );
+			$list: () => items,
+
+			$ ( { path }, name ) {
+
+				throw new ReferenceError ( `no todo action '${ name }' at [${ path }]` );
+
+			}
 
 		}
 
@@ -381,15 +432,15 @@ console .log ( 'is the first todo marked as done?', app .$ ( 'todo', 'done', 0 )
 console .log ( 'todo list:', app .$ ( 'todo', 'list' ) );                                     // [ { title: 'write docs', done: true } ]
 
 try { app .$ ( 'todo', 'remove', 0 ) } catch ( { message } ) { console .log ( 'error message for an unknown todo action:', message ) };
-// "no todo action 'remove' at [todo]"
+// "no todo action 'remove' at [app,todo]"
 ```
 
 ## Notes
 
 - Lookup walks the prototype chain, so a manifest can inherit services from a base class or another manifest.
-- Subapps are cached per manifest object in a `WeakMap`, so repeated navigation never rebuilds them and unreachable manifests stay collectable.
-- Error messages locate the app by its path, `~` at the root and `~/math` one level in.
-- A non-string name other than `undefined` throws: `service name must be a string. Provided is of type number`.
+- Subapps are cached per manifest object in a `WeakMap` shared by the whole app tree, so a manifest reached from any branch always resolves to one single app, cycles included, and unreachable manifests stay collectable.
+- Error messages locate the app by its path, rooted at the app name: `app` at the root and `app/math` one level in.
+- A non-string name other than `undefined` throws: `Couldn't process request at app: service name must be a string. Provided is of type number`.
 
 ## Tests
 

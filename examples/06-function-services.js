@@ -2,7 +2,13 @@ import App from '@faddymichel/app';
 
 const app = new App ( {
 
-	$sum: ( context, ... numbers ) => numbers .reduce ( ( a, b ) => a + b, 0 )
+	name: 'app',
+
+	manifest: {
+
+		$sum: ( context, ... numbers ) => numbers .reduce ( ( a, b ) => a + b, 0 )
+
+	}
 
 } );
 

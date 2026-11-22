@@ -2,14 +2,20 @@ import App from '@faddymichel/app';
 
 const app = new App ( {
 
-	$math: {
+	name: 'app',
 
-		$add: ( context, a, b ) => a + b,
-		$mul: ( context, a, b ) => a * b,
+	manifest: {
 
-		$vector: {
+		$math: {
 
-			$length: ( context, x, y ) => Math .hypot ( x, y )
+			$add: ( context, a, b ) => a + b,
+			$mul: ( context, a, b ) => a * b,
+
+			$vector: {
+
+				$length: ( context, x, y ) => Math .hypot ( x, y )
+
+			}
 
 		}
 

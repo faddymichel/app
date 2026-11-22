@@ -2,9 +2,15 @@ import App from '@faddymichel/app';
 
 const app = new App ( {
 
-	$ ( context, name, ... rest ) { return `unknown service '${ name }'` },
+	name: 'app',
 
-	$ping: () => 'pong'
+	manifest: {
+
+		$ ( context, name, ... rest ) { return `unknown service '${ name }'` },
+
+		$ping: () => 'pong'
+
+	}
 
 } );
 

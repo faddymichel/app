@@ -177,3 +177,5 @@ throw new ReferenceError ( `App at ${ path .value } provides no service named "$
 spawn ( manifest ) { return new App ( manifest ) };
 
 };
+
+

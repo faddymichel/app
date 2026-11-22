@@ -13,8 +13,9 @@ class Counter {
 
 };
 
-const app = new App ( { $counter: Counter } );
+const app = new App ( { name: 'app', manifest: { $counter: Counter } } );
 
 const counter = app .$ ( 'counter', 10 );
 
+console .log ( 'path of the counter service:', counter .path );               // [ 'app' ]
 console .log ( 'counter value after one increment:', counter .increment () ); // 11

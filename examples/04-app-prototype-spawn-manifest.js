@@ -4,18 +4,24 @@ class LoggedApp extends App {
 
 	#logger;
 
-	constructor ( manifest, logger ) {
+	constructor ( { name, manifest, logger } ) {
 
-		super ( manifest );
+		super ( { name, manifest } );
 
 		this .#logger = logger;
 
 	};
 
-	spawn ( manifest ) { return new LoggedApp ( manifest, this .#logger ) };
+	spawn ( options ) { return new LoggedApp ( { ... options, logger: this .#logger } ) };
 
 };
 
-const app = new LoggedApp ( { $inner: { $ping: () => 'pong' } }, console );
+const app = new LoggedApp ( {
+
+	name: 'app',
+	manifest: { $inner: { $ping: () => 'pong' } },
+	logger: console
+
+} );
 
 console .log ( 'ping service of the nested manifest:', app .$ ( 'inner', 'ping' ) ); // 'pong'

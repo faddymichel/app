@@ -2,9 +2,15 @@ import App from '@faddymichel/app';
 
 const app = new App ( {
 
-	$name: 'demo',
+	name: 'demo',
 
-	$greet ( { $ }, who = 'world' ) { return `Hello ${ who }, from ${ $ ( 'name' ) }` }
+	manifest: {
+
+		$name: 'demo',
+
+		$greet ( { $ }, who = 'world' ) { return `Hello ${ who }, from ${ $ ( 'name' ) }` }
+
+	}
 
 } );
 

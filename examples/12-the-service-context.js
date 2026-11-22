@@ -2,20 +2,26 @@ import App from '@faddymichel/app';
 
 const app = new App ( {
 
-	$config: { $host: 'localhost', $port: 8080 },
+	name: 'app',
 
-	$server: {
+	manifest: {
 
-		$url ( { $, path } ) {
+		$config: { $host: 'localhost', $port: 8080 },
 
-			console .log ( 'path of the url service:', path ); // [ 'server' ]
+		$server: {
 
-			return `http://${ $ ( 'host' ) }:${ $ ( 'port' ) }`;
+			$url ( { $, path } ) {
 
-		},
+				console .log ( 'path of the url service:', path ); // [ 'app', 'server' ]
 
-		$host: 'localhost',
-		$port: 8080
+				return `http://${ $ ( 'host' ) }:${ $ ( 'port' ) }`;
+
+			},
+
+			$host: 'localhost',
+			$port: 8080
+
+		}
 
 	}
 
