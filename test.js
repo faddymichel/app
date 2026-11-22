@@ -26,6 +26,21 @@ assert .throws ( () => new App ( { manifest: true } ), TypeError );
 
 } );
 
+test ( 'constructor rejects a name that is not a non-empty string', () => {
+
+assert .throws (
+
+() => new App ( { name: '', manifest: {} } ),
+{ name: 'TypeError', message: 'name must be a non-empty string' }
+
+);
+
+assert .throws ( () => new App ( { name: 42, manifest: {} } ), TypeError );
+assert .throws ( () => new App ( { name: null, manifest: {} } ), TypeError );
+assert .throws ( () => new App ( { name: Symbol ( 'app' ), manifest: {} } ), TypeError );
+
+} );
+
 test ( 'constructor rejects a missing options object', () => {
 
 assert .throws ( () => new App (), TypeError );
@@ -583,9 +598,9 @@ manifest: { $: { $ping: () => 'pong', $path: ( { path } ) => path } }
 assert .equal ( app .$ ( '', 'ping' ), 'pong' );
 assert .deepEqual ( app .$ ( '', 'path' ), [ 'app' ] );
 
-// reached as the default service, the subapp is named by the empty name that reached it
+// reached as the default service, the subapp takes the name of the app holding it
 
-assert .deepEqual ( spawned .map ( ( { $ } ) => $ .name ), [ '' ] );
+assert .deepEqual ( spawned .map ( ( { $ } ) => $ .name ), [ 'app' ] );
 
 } );
 

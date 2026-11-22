@@ -80,11 +80,14 @@ Most of what the first review flagged is gone, so this pass is shorter and mostl
 
   What it changes — and what the documentation now has to say — is the guarantee itself: it is no longer *one app per manifest* but *one app per manifest per cache*. An app handed back by an override keeps its own tree, so a manifest reachable from two trees is wrapped once per tree. That is honest and predictable, and it is all a `WeakMap` can promise, but an override that wants one single tree has no way to ask for it: nothing exposes the cache of an existing app, so a new root cannot be built on it. A `get cache ()` accessor — or passing a small tree object instead of a raw `WeakMap`, which would also give a place to hang the `manifest → app` check asked for below — would close that last gap.
 
-  Three small things are left in the code itself:
+  Three small things that were left in the code itself are now done:
 
-  - `#cache = new WeakMap;` is now dead weight: the field initialiser allocates a map that the constructor overwrites on the next line with a parameter that already defaults. Declare it bare, next to `#manifest`.
-  - the check runs after `#manifest` and `#engine` are assigned; moving it next to the manifest check validates the whole options object before anything is built.
-  - `throw TypeError ( ... )` is missing its `new`, unlike every other throw in the file.
+  - `#cache` is declared bare, next to `#manifest`, so the field initialiser no longer allocates a map that the constructor overwrites on the next line with a parameter that already defaults.
+  - the check now sits next to the manifest check, so the whole options object is validated before anything is built.
+  - the `throw` has its `new`, like every other throw in the file.
+
+  Validating the options object also means validating `name`, which was taken on trust until now although it names the engine function and roots every path: it must be a non-empty string, or be left out for the default. Spawning had to follow, since a nameless branch — the default service — used to hand an empty name, or the `#undefinedService` symbol, straight to the constructor: such a subapp is now named after the app holding it, which is also the path it shares with it. Pinned by tests for the rejected names and for the name of a subapp reached as the default service, and documented in `README.md`.
+
 
   Reflected in the tests: a non-`WeakMap` cache is rejected, an app registers itself in the cache it is given, two roots sharing a cache share their subapps, `spawn()` receives the cache of the tree and the very same one at every depth, and the scenario above — an override handing back an existing app — spawns exactly once and leaves that app resolving in its own cache. The `LoggedApp` subclass of the test and of `README.md` now forwards `cache` to `super`, since a constructor that rewrites the options and drops it silently starts a tree of its own. `README.md` documents the `cache` option, its `TypeError`, the cache carried by `spawn ( options )`, and the one-app-per-manifest-per-cache guarantee.
 

@@ -43,7 +43,7 @@ Creates an app around a manifest.
 #### Parameters
 
 - `name` <sub>optional</sub>
-  - : The name of the app. It is given to the engine function and used as the root of every service path. Defaults to `'@faddymichel/app'`.
+  - : The name of the app, a non-empty string. It is given to the engine function and used as the root of every service path. Defaults to `'@faddymichel/app'`.
 - `manifest`
   - : An object of any class holding the services of the app. Both own and inherited properties are looked up, so class instances and objects created with `Object.create()` work as manifests.
 - `cache` <sub>optional</sub>
@@ -53,6 +53,8 @@ Creates an app around a manifest.
 
 - `TypeError`
   - : Thrown if no options object is given, or if it is `null`.
+- `TypeError`
+  - : Thrown if `name` is given but is not a non-empty string: `name must be a non-empty string`.
 - `TypeError`
   - : Thrown if `manifest` is missing, `null`, a function, or a primitive.
 - `TypeError`
@@ -70,6 +72,7 @@ class Services {
 try { new App ( { manifest: null } ) } catch ( { message } ) { console .log ( 'error message for a null manifest:', message ) };   // 'manifest must be a non-function object of any class'
 try { new App ( { manifest: () => {} } ) } catch ( { name } ) { console .log ( 'error name for a function manifest:', name ) };    // 'TypeError'
 try { new App () } catch ( { name } ) { console .log ( 'error name for a missing options object:', name ) };                       // 'TypeError'
+try { new App ( { name: '', manifest: {} } ) } catch ( { message } ) { console .log ( 'error message for an empty app name:', message ) };            // 'name must be a non-empty string'
 try { new App ( { manifest: {}, cache: new Map } ) } catch ( { name } ) { console .log ( 'error name for a cache that is not a WeakMap:', name ) };   // 'TypeError'
 
 const app = new App ( { name: 'services', manifest: new Services () } );
@@ -132,7 +135,7 @@ Whatever the resolved service yields, see [Service kinds](#service-kinds).
 
 Creates the app wrapping a nested manifest. The engine calls it lazily, the first time a nested manifest is reached, and caches the result so a given manifest object always maps to the same subapp.
 
-A subapp is named after the service holding it: the manifest held by `$inner` of `app` becomes the app named `inner`. That name only shows when the subapp is kept aside and used on its own, since paths are walked from the root: reached through its parent, a service inside it still reports `app/inner`. A nested manifest reached as the default service is named by the empty name that reached it. Since a manifest is spawned once for the whole tree, the name it gets is the one of the branch that reached it first.
+A subapp is named after the service holding it: the manifest held by `$inner` of `app` becomes the app named `inner`. That name only shows when the subapp is kept aside and used on its own, since paths are walked from the root: reached through its parent, a service inside it still reports `app/inner`. A nested manifest reached as the default service adds no segment to the path and takes the name of the app holding it, whose path it shares. Since a manifest is spawned once for the whole tree, the name it gets is the one of the branch that reached it first.
 
 The options object also carries the `cache` of the tree, so a subapp is built into the tree instead of being retrofitted into it. A subclass that rewrites the options must forward `cache` to `super`, otherwise its subapps start a tree of their own and a manifest reachable from both ends up wrapped twice. An app handed back by an override instead of a freshly built one keeps the cache it was built with, so it goes on resolving its own nested manifests in its own tree: the guarantee is one app per manifest **per cache**.
 
@@ -171,7 +174,7 @@ console .log ( 'ping service of the nested manifest:', app .$ ( 'inner', 'ping' 
 #### Parameters
 
 - `options`
-  - : An options object holding the `name` of the subapp — the name of the service holding it, such as `'inner'` —, the nested `manifest` itself, and the `cache` shared by the whole tree, ready to be passed to a constructor.
+  - : An options object holding the `name` of the subapp — the name of the service holding it, such as `'inner'`, or the name of the app itself for a nameless branch such as the default service —, the nested `manifest` itself, and the `cache` shared by the whole tree, ready to be passed to a constructor.
 
 #### Return value
 
@@ -318,7 +321,7 @@ console .log ( 'default service for a missing name:', app .$ ( 'pong' ) );      
 console .log ( 'default service without a name:', app .$ () );                   // "unknown service 'undefined'"
 ```
 
-The default service may itself be a **nested manifest**, in which case the whole original argument list is routed into it: the name that was not found becomes the name of a service inside the inner manifest. Such a manifest adds no segment to the path, so services inside it report the parent path.
+The default service may itself be a **nested manifest**, in which case the whole original argument list is routed into it: the name that was not found becomes the name of a service inside the inner manifest. Such a manifest adds no segment to the path, so services inside it report the parent path, and the subapp wrapping it takes the name of the app holding it.
 
 ```js
 import App from '@faddymichel/app';
@@ -479,7 +482,8 @@ try { app .$ ( 'todo', 'remove', 0 ) } catch ( { message } ) { console .log ( 'e
 - Lookup walks the prototype chain, so a manifest can inherit services from a base class or another manifest.
 - Subapps are cached per manifest object in a `WeakMap` carried from app to app through the options object, so a manifest reached from any branch of a tree always resolves to one single app, cycles included, and unreachable manifests stay collectable.
 - A subclass constructor must forward the `cache` option to `super`, otherwise its subapps form a tree of their own.
-- A subapp is named after the service holding it, `inner` for the manifest held by `$inner` of `app`, while every path stays rooted at the app name.
+- A subapp is named after the service holding it, `inner` for the manifest held by `$inner` of `app`, while every path stays rooted at the app name; a nameless branch, such as the default service, names its subapp after the app holding it.
+- The name of an app is a non-empty string, or the default one: anything else throws `name must be a non-empty string`.
 - Error messages locate the app by its path, rooted at the app name: `app` at the root and `app/math` one level in.
 - A non-string name other than `undefined` throws: `Couldn't process request at app: service name must be a string. Provided is of type number`.
 

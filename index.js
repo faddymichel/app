@@ -6,6 +6,7 @@ export default class App {
 
 #manifest;
 #engine;
+#cache;
 
 // the constructor builds the app around its manifest
 // `name` is the label given to the engine function and is used as the root of every service path
@@ -16,15 +17,17 @@ constructor ( { name = '@faddymichel/app', manifest, cache = new WeakMap } ) {
 // the App constructor takes a manifest: a non-null, non-function object of any class
 // a manifest holds the services provided by this app, whether owned or inherited
 
+if ( typeof name !== 'string' || ! name .length )
+throw new TypeError ( 'name must be a non-empty string' );
+
 if ( manifest === null || typeof manifest !== 'object' )
 throw new TypeError ( 'manifest must be a non-function object of any class' );
 
+if ( ! ( cache instanceof WeakMap ) )
+throw new TypeError ( "cache must be a WeakMap mapping manifests to apps" );
+
 this .#manifest = manifest;
 this .#engine = Object .defineProperty ( this .#processor .bind ( this ), 'name', { value: name } );
-
-if ( ! ( cache instanceof WeakMap ) )
-throw TypeError ( "cache must be a WeakMap mapping manifests to apps" );
-
 this .#cache = cache;
 
 // the app registers itself so that any branch reaching this manifest resolves back to this very app
@@ -37,11 +40,6 @@ this .#cache .set ( manifest, this );
 // it is the only public entry point, so the manifest and the cache stay private while callers keep a plain function to call
 
 get $ () { return this .#engine };
-
-// the cache is shared across the whole app tree: a spawned subapp drops its own cache and adopts its parent's one
-// this way a manifest reached from any branch always resolves to one single app, cycles included
-
-#cache = new WeakMap;
 
 static #Path = class Path extends Array {
 
@@ -133,14 +131,19 @@ case 'object': {
 if ( service === null )
 break;
 
-if ( typeof name === 'string' && name !== '' )
+// a nameless branch, the default service, adds no segment to the path
+// and names its subapp after the app holding it, whose path it shares
+
+const named = typeof name === 'string' && name !== '';
+
+if ( named )
 path .push ( name );
 
 let subapp = this .#cache .get ( service );
 
 if ( ! subapp ) {
 
-subapp = this .spawn ( { name, manifest: service, cache: this .#cache } );
+subapp = this .spawn ( { name: named ? name : $ .name, manifest: service, cache: this .#cache } );
 
 if ( ! ( subapp instanceof App ) )
 throw new TypeError ( 'spawn must return an App' );
