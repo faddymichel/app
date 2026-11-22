@@ -24,6 +24,9 @@ this .#engine = Object .defineProperty ( this .#processor .bind ( this ), 'name'
 
 };
 
+// `$` exposes the engine: the bound processor function that resolves service names against the manifest
+// it is the only public entry point, so the manifest and the cache stay private while callers keep a plain function to call
+
 get $ () { return this .#engine };
 
 #cache = new WeakMap;
