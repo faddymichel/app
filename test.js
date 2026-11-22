@@ -328,6 +328,106 @@ assert .equal ( spawns, 1 );
 
 } );
 
+// the cache
+
+test ( 'constructor rejects a cache that is not a WeakMap', () => {
+
+assert .throws ( () => new App ( { manifest: {}, cache: null } ), TypeError );
+assert .throws ( () => new App ( { manifest: {}, cache: new Map } ), TypeError );
+assert .throws ( () => new App ( { manifest: {}, cache: {} } ), TypeError );
+assert .throws ( () => new App ( { manifest: {}, cache: WeakMap } ), TypeError );
+
+} );
+
+test ( 'an app registers itself in the cache under its own manifest', () => {
+
+const manifest = { $ping: () => 'pong' };
+const cache = new WeakMap;
+
+const app = new App ( { name: 'app', manifest, cache } );
+
+assert .equal ( cache .get ( manifest ), app );
+
+} );
+
+test ( 'apps built on one cache share their subapps', () => {
+
+const inner = { $ping: () => 'pong' };
+const cache = new WeakMap;
+
+const a = new App ( { name: 'a', manifest: { $inner: inner }, cache } );
+const b = new App ( { name: 'b', manifest: { $inner: inner }, cache } );
+
+assert .equal ( a .$ ( 'inner', 'ping' ), 'pong' );
+
+const subapp = cache .get ( inner );
+
+assert .ok ( subapp instanceof App );
+assert .equal ( b .$ ( 'inner', 'ping' ), 'pong' );
+assert .equal ( cache .get ( inner ), subapp );
+
+} );
+
+test ( 'spawn receives the cache of the tree', () => {
+
+const received = [];
+
+class Tracked extends App {
+
+spawn ( options ) { received .push ( options ); return new Tracked ( options ) };
+
+};
+
+const app = new Tracked ( {
+
+name: 'app',
+manifest: { $inner: { $deep: { $ping: () => 'pong' } } }
+
+} );
+
+assert .equal ( app .$ ( 'inner', 'deep', 'ping' ), 'pong' );
+assert .equal ( received .length, 2 );
+assert .ok ( received [ 0 ] .cache instanceof WeakMap );
+assert .equal ( received [ 0 ] .cache, received [ 1 ] .cache );
+
+} );
+
+test ( 'an app handed back by a spawn override keeps its own cache', () => {
+
+let spawns = 0;
+
+const inner = { $ping: () => 'pong' };
+const library = { $inner: inner };
+
+class Counted extends App {
+
+spawn ( options ) { spawns ++; return new Counted ( options ) };
+
+};
+
+const shared = new Counted ( { name: 'shared', manifest: library } );
+
+assert .equal ( shared .$ ( 'inner', 'ping' ), 'pong' );
+assert .equal ( spawns, 1 );
+
+class Host extends Counted {
+
+spawn ( options ) { return options .manifest === library ? shared : super .spawn ( options ) };
+
+};
+
+const host = new Host ( { name: 'host', manifest: { $library: library } } );
+
+assert .equal ( host .$ ( 'library', 'inner', 'ping' ), 'pong' );
+
+// the adopted app still resolves `inner` in the cache it was built with
+
+assert .equal ( spawns, 1 );
+assert .equal ( shared .$ ( 'inner', 'ping' ), 'pong' );
+assert .equal ( spawns, 1 );
+
+} );
+
 // inheritance
 
 test ( 'inherited properties are services too', () => {
@@ -566,9 +666,9 @@ class LoggedApp extends App {
 
 #logger;
 
-constructor ( { name, manifest, logger } ) {
+constructor ( { name, manifest, cache, logger } ) {
 
-super ( { name, manifest } );
+super ( { name, manifest, cache } );
 
 this .#logger = logger;
 

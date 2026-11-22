@@ -74,7 +74,19 @@ Most of what the first review flagged is gone, so this pass is shorter and mostl
 
   One manifest, two apps, in a tree whose shared cache exists precisely to guarantee the opposite — and the split is silent and permanent.
 
-  Since merging is impossible, the fix has to be refusal or ownership. Either mark an app as attached the first time it adopts a tree and throw when a `spawn()` override hands back an app already attached to another one, or stop storing the cache on the app at all and pass the tree — a small object owning the `WeakMap` — to `spawn()`, so a subapp is built into a tree instead of being retrofitted into one. The first keeps the current shape and only adds a guard, the second removes the mutation of a private field of another instance, which is what makes the current code surprising in the first place.
+  The fix in place takes the second road: the cache is now part of the options object. `constructor ( { name, manifest, cache = new WeakMap } )` validates it, keeps it, and registers the app against its own manifest, while the engine spawns with `spawn ( { name, manifest: service, cache: this .#cache } )` and the default `spawn()` forwards the whole object untouched. The line `subapp .#cache = this .#cache` is gone, and with it the one place where an instance reached into the private field of another. A subapp is now built into a tree instead of being retrofitted into one, which is the right call: it removes the surprise rather than guarding it.
+
+  It behaves as advertised on the case that motivated it. `host` reaching `library` hands back `shared`, caches it under `library` in its own map, and `shared` keeps the map it was built with, so the `inner → A` entry stays reachable and the next lookup resolves to `A` instead of spawning `B`. No split, nothing silent.
+
+  What it changes — and what the documentation now has to say — is the guarantee itself: it is no longer *one app per manifest* but *one app per manifest per cache*. An app handed back by an override keeps its own tree, so a manifest reachable from two trees is wrapped once per tree. That is honest and predictable, and it is all a `WeakMap` can promise, but an override that wants one single tree has no way to ask for it: nothing exposes the cache of an existing app, so a new root cannot be built on it. A `get cache ()` accessor — or passing a small tree object instead of a raw `WeakMap`, which would also give a place to hang the `manifest → app` check asked for below — would close that last gap.
+
+  Three small things are left in the code itself:
+
+  - `#cache = new WeakMap;` is now dead weight: the field initialiser allocates a map that the constructor overwrites on the next line with a parameter that already defaults. Declare it bare, next to `#manifest`.
+  - the check runs after `#manifest` and `#engine` are assigned; moving it next to the manifest check validates the whole options object before anything is built.
+  - `throw TypeError ( ... )` is missing its `new`, unlike every other throw in the file.
+
+  Reflected in the tests: a non-`WeakMap` cache is rejected, an app registers itself in the cache it is given, two roots sharing a cache share their subapps, `spawn()` receives the cache of the tree and the very same one at every depth, and the scenario above — an override handing back an existing app — spawns exactly once and leaves that app resolving in its own cache. The `LoggedApp` subclass of the test and of `README.md` now forwards `cache` to `super`, since a constructor that rewrites the options and drops it silently starts a tree of its own. `README.md` documents the `cache` option, its `TypeError`, the cache carried by `spawn ( options )`, and the one-app-per-manifest-per-cache guarantee.
 
 - **Nothing checks that the spawned app wraps the manifest it was asked for.** A careless override can map `service → app-of-something-else` into the shared cache, and the mistake is then permanent for the whole tree. A `get manifest ()` accessor would make the check a one-liner.
 

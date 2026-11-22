@@ -11,7 +11,7 @@ export default class App {
 // `name` is the label given to the engine function and is used as the root of every service path
 // `manifest` is validated here because every later lookup assumes it is an object
 
-constructor ( { name = '@faddymichel/app', manifest } ) {
+constructor ( { name = '@faddymichel/app', manifest, cache = new WeakMap } ) {
 
 // the App constructor takes a manifest: a non-null, non-function object of any class
 // a manifest holds the services provided by this app, whether owned or inherited
@@ -21,6 +21,11 @@ throw new TypeError ( 'manifest must be a non-function object of any class' );
 
 this .#manifest = manifest;
 this .#engine = Object .defineProperty ( this .#processor .bind ( this ), 'name', { value: name } );
+
+if ( ! ( cache instanceof WeakMap ) )
+throw TypeError ( "cache must be a WeakMap mapping manifests to apps" );
+
+this .#cache = cache;
 
 // the app registers itself so that any branch reaching this manifest resolves back to this very app
 
@@ -128,9 +133,6 @@ case 'object': {
 if ( service === null )
 break;
 
-// the path is extended before the subapp is spawned, so that the subapp is named after its own path
-// an empty or undefined name adds no segment, so a nested default manifest keeps the path of its parent
-
 if ( typeof name === 'string' && name !== '' )
 path .push ( name );
 
@@ -138,19 +140,10 @@ let subapp = this .#cache .get ( service );
 
 if ( ! subapp ) {
 
-subapp = this .spawn ( {
-
-name: path .value,
-manifest: service
-
-} );
+subapp = this .spawn ( { name, manifest: service, cache: this .#cache } );
 
 if ( ! ( subapp instanceof App ) )
 throw new TypeError ( 'spawn must return an App' );
-
-// the fresh subapp joins the tree cache, then it is registered in it
-
-subapp .#cache = this .#cache;
 
 this .#cache .set ( service, subapp );
 

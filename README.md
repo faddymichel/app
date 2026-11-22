@@ -36,7 +36,7 @@ The package is ESM only and requires Node.js 18 or later.
 
 ## Constructor
 
-### `new App ( { name, manifest } )`
+### `new App ( { name, manifest, cache } )`
 
 Creates an app around a manifest.
 
@@ -46,6 +46,8 @@ Creates an app around a manifest.
   - : The name of the app. It is given to the engine function and used as the root of every service path. Defaults to `'@faddymichel/app'`.
 - `manifest`
   - : An object of any class holding the services of the app. Both own and inherited properties are looked up, so class instances and objects created with `Object.create()` work as manifests.
+- `cache` <sub>optional</sub>
+  - : The `WeakMap` mapping each manifest object to the app wrapping it, shared by every app of the same tree. The app registers itself in it under its own manifest. Defaults to a fresh `WeakMap`, which makes the app the root of its own tree.
 
 #### Exceptions
 
@@ -53,6 +55,8 @@ Creates an app around a manifest.
   - : Thrown if no options object is given, or if it is `null`.
 - `TypeError`
   - : Thrown if `manifest` is missing, `null`, a function, or a primitive.
+- `TypeError`
+  - : Thrown if `cache` is given but is not a `WeakMap`: `cache must be a WeakMap mapping manifests to apps`.
 
 ```js
 import App from '@faddymichel/app';
@@ -66,6 +70,7 @@ class Services {
 try { new App ( { manifest: null } ) } catch ( { message } ) { console .log ( 'error message for a null manifest:', message ) };   // 'manifest must be a non-function object of any class'
 try { new App ( { manifest: () => {} } ) } catch ( { name } ) { console .log ( 'error name for a function manifest:', name ) };    // 'TypeError'
 try { new App () } catch ( { name } ) { console .log ( 'error name for a missing options object:', name ) };                       // 'TypeError'
+try { new App ( { manifest: {}, cache: new Map } ) } catch ( { name } ) { console .log ( 'error name for a cache that is not a WeakMap:', name ) };   // 'TypeError'
 
 const app = new App ( { name: 'services', manifest: new Services () } );
 
@@ -129,6 +134,8 @@ Creates the app wrapping a nested manifest. The engine calls it lazily, the firs
 
 A subapp is named after the service holding it: the manifest held by `$inner` of `app` becomes the app named `inner`. That name only shows when the subapp is kept aside and used on its own, since paths are walked from the root: reached through its parent, a service inside it still reports `app/inner`. A nested manifest reached as the default service is named by the empty name that reached it. Since a manifest is spawned once for the whole tree, the name it gets is the one of the branch that reached it first.
 
+The options object also carries the `cache` of the tree, so a subapp is built into the tree instead of being retrofitted into it. A subclass that rewrites the options must forward `cache` to `super`, otherwise its subapps start a tree of their own and a manifest reachable from both ends up wrapped twice. An app handed back by an override instead of a freshly built one keeps the cache it was built with, so it goes on resolving its own nested manifests in its own tree: the guarantee is one app per manifest **per cache**.
+
 Override it in subclasses whose constructor has another signature, forwarding the options it receives.
 
 ```js
@@ -138,9 +145,9 @@ class LoggedApp extends App {
 
 	#logger;
 
-	constructor ( { name, manifest, logger } ) {
+	constructor ( { name, manifest, cache, logger } ) {
 
-		super ( { name, manifest } );
+		super ( { name, manifest, cache } );
 
 		this .#logger = logger;
 
@@ -164,7 +171,7 @@ console .log ( 'ping service of the nested manifest:', app .$ ( 'inner', 'ping' 
 #### Parameters
 
 - `options`
-  - : An options object holding the `name` of the subapp — the name of the service holding it, such as `'inner'` — and the nested `manifest` itself, ready to be passed to a constructor.
+  - : An options object holding the `name` of the subapp — the name of the service holding it, such as `'inner'` —, the nested `manifest` itself, and the `cache` shared by the whole tree, ready to be passed to a constructor.
 
 #### Return value
 
@@ -470,7 +477,8 @@ try { app .$ ( 'todo', 'remove', 0 ) } catch ( { message } ) { console .log ( 'e
 ## Notes
 
 - Lookup walks the prototype chain, so a manifest can inherit services from a base class or another manifest.
-- Subapps are cached per manifest object in a `WeakMap` shared by the whole app tree, so a manifest reached from any branch always resolves to one single app, cycles included, and unreachable manifests stay collectable.
+- Subapps are cached per manifest object in a `WeakMap` carried from app to app through the options object, so a manifest reached from any branch of a tree always resolves to one single app, cycles included, and unreachable manifests stay collectable.
+- A subclass constructor must forward the `cache` option to `super`, otherwise its subapps form a tree of their own.
 - A subapp is named after the service holding it, `inner` for the manifest held by `$inner` of `app`, while every path stays rooted at the app name.
 - Error messages locate the app by its path, rooted at the app name: `app` at the root and `app/math` one level in.
 - A non-string name other than `undefined` throws: `Couldn't process request at app: service name must be a string. Provided is of type number`.
