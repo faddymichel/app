@@ -660,9 +660,9 @@ assert .throws (
 
 } );
 
-// the default service
+// the main service
 
-test ( 'the default service catches missing ones with the whole argument list', () => {
+test ( 'the main service catches missing ones with the whole argument list', () => {
 
 const app = create ( {
 
@@ -679,14 +679,14 @@ assert .deepEqual ( app .$ (), [] );
 
 } );
 
-test ( 'the default service is requested by an empty or missing name', () => {
+test ( 'the main service is requested by an empty or missing name', () => {
 
-const app = create ( { $: () => 'default' } );
+const app = create ( { $: () => 'main' } );
 
-assert .equal ( app .$ (), 'default' );
-assert .equal ( app .$ ( '' ), 'default' );
-assert .equal ( app .$ ( '   ' ), 'default' );
-assert .equal ( app .$ ( undefined ), 'default' );
+assert .equal ( app .$ (), 'main' );
+assert .equal ( app .$ ( '' ), 'main' );
+assert .equal ( app .$ ( '   ' ), 'main' );
+assert .equal ( app .$ ( undefined ), 'main' );
 
 } );
 
@@ -703,7 +703,7 @@ assert .deepEqual ( app .$ ( '', 1, 2 ), [ 1, 2 ] );
 
 test ( 'an empty argument list takes the same route as the empty name', () => {
 
-// an empty call is decided by the name alone, so it walks into a nested default manifest
+// an empty call is decided by the name alone, so it walks into a nested main manifest
 
 const router = create ( { $: { $: ( context, ... argv ) => argv } } );
 
@@ -730,7 +730,7 @@ assert .throws (
 
 } );
 
-test ( 'the default service may be a nested manifest', () => {
+test ( 'the main service may be a nested manifest', () => {
 
 const app = create ( { $: { $ping: () => 'pong' } } );
 
@@ -738,7 +738,7 @@ assert .equal ( app .$ ( '', 'ping' ), 'pong' );
 
 } );
 
-test ( 'a nested default manifest keeps the path of its parent', () => {
+test ( 'a nested main manifest keeps the path of its parent', () => {
 
 const spawned = [];
 
@@ -766,13 +766,13 @@ manifest: { $: { $ping: () => 'pong', $path: ( { path } ) => path } }
 assert .equal ( app .$ ( '', 'ping' ), 'pong' );
 assert .deepEqual ( app .$ ( '', 'path' ), [ 'app' ] );
 
-// reached as the default service, the subapp takes the name of the app holding it
+// reached as the main service, the subapp takes the name of the app holding it
 
 assert .deepEqual ( spawned .map ( ( { $ } ) => $ .name ), [ 'app' ] );
 
 } );
 
-test ( 'a nested default manifest is reached without a name', () => {
+test ( 'a nested main manifest is reached without a name', () => {
 
 const app = create ( { $: { $: ( context, ... argv ) => argv } } );
 
@@ -781,7 +781,7 @@ assert .deepEqual ( app .$ ( '' ), [] );
 
 } );
 
-test ( 'a nested default manifest catches missing names as a router', () => {
+test ( 'a nested main manifest catches missing names as a router', () => {
 
 const app = create ( {
 
@@ -828,7 +828,7 @@ assert .equal ( reads, 1 );
 
 } );
 
-test ( 'a default manifest is read once when it catches a missing name', () => {
+test ( 'a main manifest is read once when it catches a missing name', () => {
 
 let reads = 0;
 

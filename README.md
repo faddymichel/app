@@ -110,9 +110,9 @@ app .$ ( name, ... arguments )
 #### Parameters
 
 - `name` <sub>optional</sub>
-  - : The name of the service, without its leading `$`. When omitted, `undefined`, or an empty string, the **default service** (the property named `$`) is requested: a missing name is read as the empty name, so the three forms are one and the same request. A name the manifest does not hold reaches the default service too, as a fallback, and nothing is trimmed or normalised on the way: a blank name such as `'   '` is a name like any other, it is simply never found.
+  - : The name of the service, without its leading `$`. When omitted, `undefined`, or an empty string, the **main service** (the property named `$`) is requested: a missing name is read as the empty name, so the three forms are one and the same request. A name the manifest does not hold reaches the main service too, as a fallback, and nothing is trimmed or normalised on the way: a blank name such as `'   '` is a name like any other, it is simply never found.
 - `arguments` <sub>optional</sub>
-  - : Values forwarded to the service. For a nested manifest, the first of them is read as the name of the inner service, and so on. Asked for by name, the default service receives only the arguments that follow the name; reached as the fallback, it receives the whole argument list, the unknown name first.
+  - : Values forwarded to the service. For a nested manifest, the first of them is read as the name of the inner service, and so on. Asked for by name, the main service receives only the arguments that follow the name; reached as the fallback, it receives the whole argument list, the unknown name first.
 
 #### Return value
 
@@ -129,9 +129,9 @@ Whatever the resolved service yields, see [Service kinds](#service-kinds).
 - `TypeError`
   - : Thrown if [`spawn()`](#appprototypespawn--options-) returns an `App` belonging to another tree: `Couldn't process request at app/inner: spawn must return an App rooted in the tree it was spawned for`.
 - `ReferenceError`
-  - : Thrown if a named service is missing and the manifest has no default service: `App at app/math provides no service named "div"`.
+  - : Thrown if a named service is missing and the manifest has no main service: `App at app/math provides no service named "div"`.
 - `ReferenceError`
-  - : Thrown if the default service is requested — no name, `undefined`, or an empty string — and the manifest has none: `App at app provides no main service`.
+  - : Thrown if the main service is requested — no name, `undefined`, or an empty string — and the manifest has none: `App at app provides no main service`.
 
 ### `App.prototype.root`
 
@@ -151,7 +151,7 @@ console .log ( 'is an app that started its own tree its own root?', app .root ==
 
 Creates the app wrapping a nested manifest. The engine calls it lazily, the first time a nested manifest is reached, and caches the result so a given manifest object always maps to the same subapp.
 
-A subapp is named after the service holding it: the manifest held by `$inner` of `app` becomes the app named `inner`. That name only shows when the subapp is kept aside and used on its own, since paths are walked from the root: reached through its parent, a service inside it still reports `app/inner`. A nested manifest reached as the default service adds no segment to the path and takes the name of the app holding it, whose path it shares. Since a manifest is spawned once for the whole tree, the name it gets is the one of the branch that reached it first.
+A subapp is named after the service holding it: the manifest held by `$inner` of `app` becomes the app named `inner`. That name only shows when the subapp is kept aside and used on its own, since paths are walked from the root: reached through its parent, a service inside it still reports `app/inner`. A nested manifest reached as the main service adds no segment to the path and takes the name of the app holding it, whose path it shares. Since a manifest is spawned once for the whole tree, the name it gets is the one of the branch that reached it first.
 
 The options object also carries the `root` of the tree, so a subapp is built into the tree instead of being retrofitted into it: it borrows the cache of that root rather than starting one of its own. The default implementation builds the subapp with the very class of the app spawning it:
 
@@ -198,7 +198,7 @@ console .log ( 'ping service of the nested manifest:', app .$ ( 'inner', 'ping' 
 #### Parameters
 
 - `options`
-  - : An options object holding the `name` of the subapp — the name of the service holding it, such as `'inner'`, or the name of the app itself for a nameless branch such as the default service —, the nested `manifest` itself, and the `root` of the tree the subapp joins, ready to be passed to a constructor.
+  - : An options object holding the `name` of the subapp — the name of the service holding it, such as `'inner'`, or the name of the app itself for a nameless branch such as the main service —, the nested `manifest` itself, and the `root` of the tree the subapp joins, ready to be passed to a constructor.
 
 #### Return value
 
@@ -319,16 +319,16 @@ const app = new App ( { name: 'app', manifest } );
 console .log ( 'ping service reached through the self references:', app .$ ( 'self', 'self', 'ping' ) ); // 'pong'
 ```
 
-### Missing services and the default service
+### Missing services and the main service
 
-A service whose value is `undefined` or `null` is treated as missing, and so is a name the manifest does not hold at all. When the manifest has a property named `$` — the default service — the request falls back to it instead of throwing, which makes it a natural router. The manifest is walked once per request: the value of `$` the engine reads to decide is the very value it dispatches, so a default service defined as a getter is read exactly once.
+A service whose value is `undefined` or `null` is treated as missing, and so is a name the manifest does not hold at all. When the manifest has a property named `$` — the main service — the request falls back to it instead of throwing, which makes it a natural router. The manifest is walked once per request: the value of `$` the engine reads to decide is the very value it dispatches, so a main service defined as a getter is read exactly once.
 
-The default service is reached two ways, and it is not handed the same arguments in both:
+The main service is reached two ways, and it is not handed the same arguments in both:
 
 - **asked for by name** — `app .$ ()`, `app .$ ( undefined )` or `app .$ ( '' )` — it receives only the arguments that follow the name, exactly like any other service;
 - **caught as the fallback**, because the requested name is missing, it receives the whole original argument list, the unknown name first, so it can route on it.
 
-Names are never trimmed nor normalised: a blank name such as `'   '` is a name like any other, it is simply never found, so it reaches the default service through the fallback and arrives as its first argument.
+Names are never trimmed nor normalised: a blank name such as `'   '` is a name like any other, it is simply never found, so it reaches the main service through the fallback and arrives as its first argument.
 
 ```js
 import App from '@faddymichel/app';
@@ -348,13 +348,13 @@ const app = new App ( {
 } );
 
 console .log ( 'ping service:', app .$ ( 'ping' ) );                                      // 'pong'
-console .log ( 'default service asked for by name:', app .$ ( '', 1, 2 ) );               // [ 1, 2 ]
-console .log ( 'default service without a name:', app .$ () );                            // []
-console .log ( 'default service caught as the fallback:', app .$ ( 'pong', 1 ) );         // [ 'pong', 1 ]
+console .log ( 'main service asked for by name:', app .$ ( '', 1, 2 ) );                  // [ 1, 2 ]
+console .log ( 'main service without a name:', app .$ () );                               // []
+console .log ( 'main service caught as the fallback:', app .$ ( 'pong', 1 ) );            // [ 'pong', 1 ]
 console .log ( 'a blank name is a name, never found:', app .$ ( '   ' ) );                // [ '   ' ]
 ```
 
-Without a default service, the engine throws, with a message that tells a missing named service from a missing default one.
+Without a main service, the engine throws, with a message that tells a missing named service from a missing main one.
 
 ```js
 import App from '@faddymichel/app';
@@ -364,13 +364,13 @@ const app = new App ( { name: 'app', manifest: { $math: { $add: ( c, a, b ) => a
 try { app .$ ( 'math', 'div', 6, 3 ) } catch ( { message } ) { console .log ( 'error message for a missing named service:', message ) };
 // 'App at app/math provides no service named "div"'
 
-try { app .$ () } catch ( { message } ) { console .log ( 'error message for a missing default service:', message ) };
+try { app .$ () } catch ( { message } ) { console .log ( 'error message for a missing main service:', message ) };
 // 'App at app provides no main service'
 ```
 
-### The default service as a router
+### The main service as a router
 
-The default service may itself be a **nested manifest**, which turns the fallback into routing: the whole original argument list is handed to the inner app, so the name that was not found becomes the name of a service inside it, and the arguments that followed it follow it still. Asked for by name, the same manifest is simply walked into, so `app .$ ( '', 'list', 1 )` reaches the `list` service of the inner manifest, and `app .$ ()` asks that inner manifest for *its* own default service.
+The main service may itself be a **nested manifest**, which turns the fallback into routing: the whole original argument list is handed to the inner app, so the name that was not found becomes the name of a service inside it, and the arguments that followed it follow it still. Asked for by name, the same manifest is simply walked into, so `app .$ ( '', 'list', 1 )` reaches the `list` service of the inner manifest, and `app .$ ()` asks that inner manifest for *its* own main service.
 
 Such a manifest is a nameless branch: it adds no segment to the path, so services inside it report the path of the parent, and the subapp wrapping it takes the name of the app holding it.
 
@@ -398,9 +398,9 @@ const app = new App ( {
 } );
 
 console .log ( 'ping service:', app .$ ( 'ping' ) );                                      // 'pong'
-console .log ( 'list service of the default manifest:', app .$ ( 'list', 1 ) );           // [ 'list', 1 ]
+console .log ( 'list service of the main manifest:', app .$ ( 'list', 1 ) );              // [ 'list', 1 ]
 console .log ( 'the same service asked for by the empty name:', app .$ ( '', 'list', 1 ) ); // [ 'list', 1 ]
-console .log ( 'default service of the default manifest:', app .$ ( 'nope' ) );           // "unknown service 'nope' at [app]"
+console .log ( 'main service of the main manifest:', app .$ ( 'nope' ) );                 // "unknown service 'nope' at [app]"
 ```
 
 ## The service context
@@ -512,13 +512,13 @@ try { app .$ ( 'todo', 'drop', 0 ) } catch ( { message } ) { console .log ( 'err
 - The app that starts a tree registers its own manifest in that cache, so a manifest that is both the root one and a nested one resolves back to the app built on it; every other entry is filled lazily, by `spawn()` alone.
 - A subapp enters that cache only once it is checked: `spawn()` must return an `App`, that app must wrap the manifest it was given, and it must be rooted in the tree it was spawned for; each refusal names the path of the request.
 - `spawn()` defaults to `new this .constructor ( options )`, so a subclass keeping the `{ name, manifest, root }` signature needs no override; a subclass with another signature must override it and forward `root` to `super`, otherwise its subapps start a tree of their own and the engine refuses them.
-- A subapp is named after the service holding it, `inner` for the manifest held by `$inner` of `app`, while every path stays rooted at the app name; a nameless branch, such as the default service, names its subapp after the app holding it.
+- A subapp is named after the service holding it, `inner` for the manifest held by `$inner` of `app`, while every path stays rooted at the app name; a nameless branch, such as the main service, names its subapp after the app holding it.
 - The name of an app is a non-empty string, or the default one: anything else throws `name must be a non-empty string`.
 - A missing name is read as the empty name, so `app .$ ()`, `app .$ ( undefined )` and `app .$ ( '' )` are the very same request.
-- A missing name is routed to the default service with the value the engine already read, so a manifest is walked once per request and a `$` defined as a getter is read exactly once.
-- Asked for by name, the default service receives only the arguments that follow the name; caught as the fallback, it receives the whole argument list, the unknown name first.
-- Names are never trimmed nor normalised: a blank name such as `'   '` is simply a name that is not found, so it reaches the default service as a fallback instead of being read as the empty name.
-- A default service that is a nested manifest routes the whole argument list into it, so an unknown name becomes the name of a service inside it; such a nameless branch adds no segment to the path.
+- A missing name is routed to the main service with the value the engine already read, so a manifest is walked once per request and a `$` defined as a getter is read exactly once.
+- Asked for by name, the main service receives only the arguments that follow the name; caught as the fallback, it receives the whole argument list, the unknown name first.
+- Names are never trimmed nor normalised: a blank name such as `'   '` is simply a name that is not found, so it reaches the main service as a fallback instead of being read as the empty name.
+- A main service that is a nested manifest routes the whole argument list into it, so an unknown name becomes the name of a service inside it; such a nameless branch adds no segment to the path.
 - Error messages locate the app by its path, rooted at the app name: `app` at the root and `app/math` one level in.
 - A non-string name other than `undefined` throws: `Couldn't process request at app: service name must be a string. Provided is of type number`.
 

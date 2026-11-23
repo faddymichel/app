@@ -17,13 +17,7 @@ That said, it is a *convention*, not an abstraction: it buys very little over ca
 
 ## Problems worth fixing
 
-
-
-### 3. Terminology drift: "default" versus "main"
-
-The docs and the tests say **default service**. The errors say `provides no main service`. One request, two names, and the one users see in production logs is the one that appears nowhere in the documentation. Pick one — "default service" reads better and matches `$` — and change the message.
-
-### 4. The default service has two calling conventions
+### 4. The main service has two calling conventions
 
 Asked for by name it receives the arguments after the name; caught as a fallback it receives the whole list, unknown name first. It is documented three times, which is itself a signal: a rule needing that much prose is a rule that will be misread. Worse, the service cannot tell the two cases apart from the inside — `$ ( ctx, 'list', 1 )` is ambiguous between a fallback on `'list'` and an explicit `$ ( '', 'list', 1 )`. If routing is the intended headline use, put the answer in the context (`context .fallback`, or `context .requested`) instead of making the shape of the argument list carry it implicitly.
 
@@ -57,4 +51,4 @@ Each function service costs: a `Path`, an `Array` copy of it, a `bind`, a `defin
 
 ## Bottom line
 
-The engine is small, careful and honest about its own edges; the privacy work around paths, the `#missing` sentinel and the spawn verification are above the level this kind of package usually reaches. What holds it back is not the core: it is the two places where correctness rests on prose a subclass is expected to read, the `main`/`default` drift in user-visible errors, and a per-call allocation budget larger than the work being done. Fix those four and this is a library I would reach for; ship it as is and the first serious subclass will find the cache seams.
+The engine is small, careful and honest about its own edges; the privacy work around paths, the `#missing` sentinel and the spawn verification are above the level this kind of package usually reaches. What holds it back is not the core: it is the two places where correctness rests on prose a subclass is expected to read, and a per-call allocation budget larger than the work being done. Fix those three and this is a library I would reach for; ship it as is and the first serious subclass will find the cache seams.

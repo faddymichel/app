@@ -106,7 +106,7 @@ let [ name, ... rest ] = argv;
 if ( name !== undefined && typeof name !== 'string' )
 throw new TypeError ( `Couldn't process request at ${ path.value }: service name must be a string. Provided is of type ${ typeof name }` );
 
-// a missing name is read as the empty name, the name of the default service
+// a missing name is read as the empty name, the name of the main service
 
 if ( name === undefined )
 name = '';
@@ -159,9 +159,9 @@ return service;
 
 // function services are never treated as sub-manifests
 
-case 'function': {
+case 'function':
 
-const context = Object .freeze ( {
+return service .call ( manifest, Object .freeze ( {
 
 $: Object .defineProperty (
 
@@ -171,14 +171,7 @@ this .#engine .bind ( this, App .#path ( path ) ),
 ),
 path: [ ... path ]
 
-} );
-
-// a function service is always called, never constructed
-// a class handed over as a service throws, as any class does when called without `new`
-
-return service .call ( manifest, context, ... rest );
-
-};
+} ), ... rest );
 
 // non-function/non-null object service is manifest of inner subapp
 
@@ -187,7 +180,7 @@ case 'object': {
 if ( service === null )
 break;
 
-// a nameless branch, the default service, adds no segment to the path
+// a nameless branch, the main service, adds no segment to the path
 // and names its subapp after the app holding it, whose path it shares
 
 const named = name !== '';
