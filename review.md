@@ -17,7 +17,8 @@ That said, it is a *convention*, not an abstraction: it buys very little over ca
 
 ## Smaller things
 
-- **No `app .name`.** The name is reachable only as `app .$ .name`. A one-line getter would be kinder, and would stop subclasses from reaching into the engine to read it.
+
+
 - **No way to take a subapp.** `app .$ ( 'math' )` resolves *through* the subapp; there is no `app .at ( 'math' )` returning the `App`. Handing a branch to a collaborator currently requires a `spawn` override that captures it.
 - **No introspection.** Nothing lists the services an app provides, which makes a router, a CLI, or a help command awkward to build on top. Prototype chains and getters make it genuinely hard, so it may be a deliberate no — then say so.
 - **`null` cannot be a service value.** `null` and `undefined` both mean "missing", so a service legitimately resolving to `null` is unexpressible. Fine, but undocumented as a limitation.

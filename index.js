@@ -62,6 +62,11 @@ this .#cache = root .#cache;
 
 get $ () { return this .#engine };
 
+// `name` exposes the label this app was built with, the first segment of every path it produces
+// it saves callers, and subclasses, from reaching into the engine to read it
+
+get name () { return this .#engine .name };
+
 // `root` exposes the app at the root of the tree this app belongs to
 // an app that started its own tree answers itself
 
