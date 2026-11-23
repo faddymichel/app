@@ -159,7 +159,47 @@ assert .ok ( Array .isArray ( context .path ) );
 
 } );
 
-test ( 'class services are constructed', () => {
+test ( 'a function service is always called, never constructed', () => {
+
+function plain ( context, value ) { return { value, constructed: this === undefined } };
+
+const app = create ( {
+
+$plain: plain,
+$arrow: ( context, value ) => value
+
+} );
+
+assert .equal ( app .$ ( 'plain', 7 ) .value, 7 );
+assert .equal ( app .$ ( 'arrow', 'ok' ), 'ok' );
+
+} );
+
+test ( 'a frozen function service is called like any other', () => {
+
+// freezing a function makes its `prototype` unwritable, which used to look like a class
+
+function frozen ( context, value ) { return value };
+
+Object .freeze ( frozen );
+
+const app = create ( { $frozen: frozen } );
+
+assert .equal ( app .$ ( 'frozen', 'ok' ), 'ok' );
+
+} );
+
+test ( 'a class service throws as any class called without new', () => {
+
+class Counter { constructor ( context, start = 0 ) { this .value = start } };
+
+const app = create ( { $counter: Counter } );
+
+assert .throws ( () => app .$ ( 'counter', 10 ), TypeError );
+
+} );
+
+test ( 'a class is provided through a wrapper calling new itself', () => {
 
 class Counter {
 
@@ -174,33 +214,13 @@ increment () { return ++ this .value };
 
 };
 
-const app = create ( { $counter: Counter } );
+const app = create ( { $counter: ( context, ... argv ) => new Counter ( context, ... argv ) } );
 
 const counter = app .$ ( 'counter', 10 );
 
 assert .ok ( counter instanceof Counter );
 assert .equal ( counter .increment (), 11 );
 assert .deepEqual ( counter .path, [ 'app' ] );
-
-} );
-
-test ( 'functions with an unwritable prototype are constructed', () => {
-
-function Legacy ( context, value ) { this .value = value };
-
-Object .defineProperty ( Legacy, 'prototype', { writable: false } );
-
-const app = create ( { $legacy: Legacy } );
-
-assert .equal ( app .$ ( 'legacy', 7 ) .value, 7 );
-
-} );
-
-test ( 'arrow functions are called, never constructed', () => {
-
-const app = create ( { $arrow: ( context, value ) => value } );
-
-assert .equal ( app .$ ( 'arrow', 'ok' ), 'ok' );
 
 } );
 

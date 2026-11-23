@@ -21,6 +21,8 @@ That said, it is a *convention*, not an abstraction: it buys very little over ca
 
 ### 2. Class services are gone
 
+
+
 Class detection was a heuristic with a sharp edge, so support for class services has been removed: a function service is always called, never constructed.
 
 The old rule was `Object .getOwnPropertyDescriptor ( service, 'prototype' ) ?.writable === false`, the usual trick, and it was wrong in both directions:
