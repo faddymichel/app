@@ -119,13 +119,11 @@ Most of what the first review flagged is gone, so this pass is shorter and mostl
 
 - **`#undefinedService` was redundant.** Every branch that tested it — the key, the `path .push` guard, the error choice, the fallback — treated it exactly like `''`. The symbol is gone: a missing name is now read as the empty name, which is the name of the default service, so `key` is a plain `'$' + name`, the `typeof name === 'symbol' ? '' : name` dance disappears, and the two `typeof name === 'symbol'` tests become `name !== ''` and `name === ''`. Nothing changes for a caller, since a missing name, an explicit `undefined` and an empty string were already the same request and are now the same value. Pinned by a test asserting the three forms reach the default service alike, arguments included, and `README.md` now states it, in the parameters of `app .$` and among the notes.
 
-- **`! argv .length ||` is dead.** If `argv` is empty then `name` is already `undefined`, so the first half of the condition never decides anything.
+- **`! argv .length ||` was dead.** The guard that reads a missing name as the empty name used to test the length of `argv` before testing `name`, although destructuring an empty `argv` already yields `undefined`: the first half of the condition could never decide anything that the `name === undefined` test right next to it did not decide. It now reads a single `if ( name === undefined ) name = '';`, one test for one question, and nothing changes for a caller since `app .$ ()`, `app .$ ( undefined )` and `app .$ ( '' )` were already — and still are — the very same request. Pinned by a test asserting that an empty argument list takes the same route as the empty name, into a nested default manifest and into the missing main service error alike. `README.md` already states the rule, in the parameters of `app .$` and among the notes, so it needed no change.
+
 - **`spawn ( manifest )`** names its parameter `manifest` although it receives the options object; the comment above it repeats the wrong name. Rename to `options` to match the documentation and the subclass examples.
 - **`spawn must return an App`** still says nothing about which manifest or path produced the bad subapp.
-- **Eager fields.** `#engine` and `#cache` are instance field initialisers, so every app allocates a bound function, a `defineProperty` call and a `WeakMap` even when `$` is never touched and nothing is ever nested.
-- **Eager context.** Every function service call builds a path copy, a bound engine, a `defineProperty` and a frozen object, even for services that ignore their context. Lazy getters on the frozen object would pay only when used.
 - **The fallback dispatches twice.** `$ ( path, '', ... argv )` re-enters the processor, re-copies the path and re-reads `manifest .$` after the guard already read it. Reusing the value already in hand would halve the work on the router path, which is the hot path for a routing manifest.
-- **No accessor for the manifest.** A subclass overriding `spawn()` cannot see its own manifest; see the third bug above.
 
 ## Documentation drift
 

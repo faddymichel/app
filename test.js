@@ -573,6 +573,35 @@ assert .deepEqual ( app .$ ( '', 1, 2 ), [ 1, 2 ] );
 
 } );
 
+test ( 'an empty argument list takes the same route as the empty name', () => {
+
+// an empty call is decided by the name alone, so it walks into a nested default manifest
+
+const router = create ( { $: { $: ( context, ... argv ) => argv } } );
+
+assert .deepEqual ( router .$ (), router .$ ( '' ) );
+assert .deepEqual ( router .$ (), [] );
+
+// and reports the missing main service when the manifest holds none
+
+const bare = create ( { $ping: () => 'pong' } );
+
+assert .throws (
+
+() => bare .$ (),
+{ name: 'ReferenceError', message: 'App at app provides no main service' }
+
+);
+
+assert .throws (
+
+() => bare .$ ( '' ),
+{ name: 'ReferenceError', message: 'App at app provides no main service' }
+
+);
+
+} );
+
 test ( 'the default service may be a nested manifest', () => {
 
 const app = create ( { $: { $ping: () => 'pong' } } );
