@@ -335,9 +335,39 @@ const app = new App ( { name: 'app', manifest } );
 console .log ( 'ping service reached through the self references:', app .$ ( 'self', 'self', 'ping' ) ); // 'pong'
 ```
 
+### Asynchronous services
+
+The engine is synchronous from end to end: it never awaits anything. An `async` function service, or one returning a promise, hands that promise back untouched, so the caller awaits it, or not, as it sees fit, and a rejection propagates as any rejection does. Resolution itself never waits either: a nested name is walked while the promise of an outer service is still pending.
+
+A promise is an object, so one stored directly as a service value is read as a nested manifest rather than handed back; expose it through a function instead.
+
+```js
+import App from '@faddymichel/app';
+
+const app = new App ( {
+
+	name: 'app',
+
+	manifest: {
+
+		async $fetch ( context, id ) { return { id } },
+
+		$ready: () => Promise .resolve ( 'ready' )
+
+	}
+
+} );
+
+console .log ( 'does the fetch service answer a promise?', app .$ ( 'fetch', 1 ) instanceof Promise ); // true
+console .log ( 'awaited fetch service:', await app .$ ( 'fetch', 1 ) );                                // { id: 1 }
+console .log ( 'awaited ready service:', await app .$ ( 'ready' ) );                                   // 'ready'
+```
+
 ### Missing services and the main service
 
 A service whose value is `undefined` or `null` is treated as missing, and so is a name the manifest does not hold at all. When the manifest has a property named `$` — the main service — the request falls back to it instead of throwing, which makes it a natural router. The manifest is walked once per request: the value of `$` the engine reads to decide is the very value it dispatches, so a main service defined as a getter is read exactly once.
+
+`null` is therefore a value no service can yield: it says missing, exactly like `undefined`, so a request answered with it falls back to the main service or throws. A service meant to answer “nothing” answers something else — `false`, an empty string, an empty object, or a symbol of its own.
 
 The main service is reached two ways, and it is not handed the same arguments in both:
 
@@ -537,6 +567,8 @@ try { app .$ ( 'todo', 'drop', 0 ) } catch ( { message } ) { console .log ( 'err
 - That name is exposed by `app .name`, the very name carried by the engine function, so neither a caller nor a subclass has to reach into `app .$ .name` to read it.
 - A missing name is read as the empty name, so `app .$ ()`, `app .$ ( undefined )` and `app .$ ( '' )` are the very same request.
 - A missing name is routed to the main service with the value the engine already read, so a manifest is walked once per request and a `$` defined as a getter is read exactly once.
+- `null` is not a value a service can yield: it says missing, exactly like `undefined`, so a service with nothing to answer answers `false`, an empty string, or a symbol of its own.
+- The engine never awaits: a promise answered by a function service passes through untouched, and a promise held directly as a service value is read as a nested manifest, so expose it through a function.
 - Asked for by name, the main service receives only the arguments that follow the name; caught as the fallback, it receives the whole argument list, the unknown name first.
 - A function service is told how it was reached: `context .fallback` is `true` only for a main service catching a request for a missing name, so a router tells a name it caught from a first argument it was handed instead of guessing.
 - The context is frozen, and its `$` and `path` are built only when they are read: `$` on the first read and kept afterwards, `path` copied afresh on every read, so a service reading neither pays for one object alone.
