@@ -17,23 +17,11 @@ That said, it is a *convention*, not an abstraction: it buys very little over ca
 
 ## Problems worth fixing
 
-### 1. The TypeScript types give nothing
-
-`( name?: string, ... argumentList: unknown[] ): unknown` is a type definition that type-checks nothing. Every call site gets `unknown` back and has to cast, which is strictly worse than plain JavaScript with JSDoc. Shipping a `.d.ts` that erases all information is a promise the package does not keep.
-
-At least one level of inference is achievable:
-
-```ts
-type ServiceName<M> = keyof M extends `$${ infer N }` ? N : never;
-```
-
-with an overload resolving `$${name}` to its return type, falling back to `unknown` for nested manifests. Make `App` generic over its manifest (`App<M extends Manifest>`) and have `spawn` return `App<unknown>` rather than nothing useful. If that is judged too costly, say so in the README instead of implying typed support.
-
-### 2. The constructor silently overwrites the cache
+### 1. The constructor silently overwrites the cache
 
 The README guarantees "one app per manifest **per cache**", and `#resolve` enforces it carefully. The constructor then does `this .#cache .set ( manifest, this )` unconditionally: build two apps on the same manifest with the same cache and the second one evicts the first, so branches resolved earlier and later disagree about which app a manifest maps to. Either refuse to construct over an occupied entry, or do not overwrite, or document that the constructor wins. Right now the invariant is enforced on the lazy path and broken on the eager one.
 
-### 3. `spawn` defaults to `new App`, not to the subclass
+### 2. `spawn` defaults to `new App`, not to the subclass
 
 ```js
 spawn ( options ) { return new App ( options ) };
@@ -41,11 +29,11 @@ spawn ( options ) { return new App ( options ) };
 
 A subclass whose constructor has the *same* signature — the common case — must still override `spawn`, and forgetting to do so fails silently: subapps degrade to plain `App`, and nothing in the engine notices. `new this .constructor ( options )` would make the common case free and is already protected by the two guards that follow. Keep the override point for constructors with other signatures.
 
-### 4. The cache contract depends on subclass goodwill
+### 3. The cache contract depends on subclass goodwill
 
 "A subclass constructor must forward the `cache` option to `super`, otherwise its subapps form a tree of their own" is a correctness requirement enforced by prose only. A dropped `cache` produces no error, just duplicate apps and duplicate state, discovered much later. Since the engine already validates the *manifest* of the returned app, validating the cache is one line away: compare it, and throw the same kind of located `TypeError` when a freshly spawned app did not inherit the tree. Apps handed back by an override (the documented adoption case) can be exempted by checking whether they were already in some cache.
 
-### 5. Class detection is a heuristic with a sharp edge
+### 4. Class detection is a heuristic with a sharp edge
 
 `Object .getOwnPropertyDescriptor ( service, 'prototype' ) ?.writable === false` is the usual trick, and it is wrong in both directions:
 
@@ -54,19 +42,19 @@ A subclass whose constructor has the *same* signature — the common case — mu
 
 Neither is exotic — freezing exported functions is common, and bundlers still target ES5 in places. The README mentions the rule but not the trap. Document both failure modes, and consider offering an explicit escape hatch (a marker symbol on the service, or a `$name` wrapper that calls `new` itself) rather than leaving the only recourse as "do not freeze your functions".
 
-### 6. Terminology drift: "default" versus "main"
+### 5. Terminology drift: "default" versus "main"
 
-The docs, the type definitions and the tests say **default service**. The errors say `provides no main service`. One request, two names, and the one users see in production logs is the one that appears nowhere in the documentation. Pick one — "default service" reads better and matches `$` — and change the message.
+The docs and the tests say **default service**. The errors say `provides no main service`. One request, two names, and the one users see in production logs is the one that appears nowhere in the documentation. Pick one — "default service" reads better and matches `$` — and change the message.
 
-### 7. The default service has two calling conventions
+### 6. The default service has two calling conventions
 
 Asked for by name it receives the arguments after the name; caught as a fallback it receives the whole list, unknown name first. It is documented three times, which is itself a signal: a rule needing that much prose is a rule that will be misread. Worse, the service cannot tell the two cases apart from the inside — `$ ( ctx, 'list', 1 )` is ambiguous between a fallback on `'list'` and an explicit `$ ( '', 'list', 1 )`. If routing is the intended headline use, put the answer in the context (`context .fallback`, or `context .requested`) instead of making the shape of the argument list carry it implicitly.
 
-### 8. The default app name contains the path separator
+### 7. The default app name contains the path separator
 
 `'@faddymichel/app'` is the default name, `/` is the path separator, so an unnamed app reports `@faddymichel/app/inner` — a three-segment path for a one-level tree, and `context .path` reads `[ '@faddymichel/app', 'inner' ]`, which no one will enjoy logging. Default to `'app'`, or escape separators when joining.
 
-### 9. Allocation on every single service call
+### 8. Allocation on every single service call
 
 Each function or class service costs: a `Path`, an `Array` copy of it, a `bind`, a `defineProperty` on the resulting function, and a `Object .freeze`. `defineProperty` on a fresh function per call is not cheap, and most services never touch `context .$`. Making `$` and `path` lazy accessors on the frozen context, or memoising the bound engine per app-and-path, would remove nearly all of it without changing the API. For a library whose whole point is being tiny and in the hot path of every call, this deserves a benchmark in the repo.
 
@@ -87,9 +75,9 @@ Each function or class service costs: a `Path`, an `Array` copy of it, a `bind`,
 - a subclass that forgets to override `spawn`, and one that forgets to forward `cache`;
 - a frozen plain function service, and a generator function service;
 - a getter-defined *named* service (the read-once guarantee is tested only for `$`);
-- two apps constructed on the same manifest with the same cache (issue 2);
+- two apps constructed on the same manifest with the same cache (issue 1);
 - the default app name, to pin the path it produces.
 
 ## Bottom line
 
-The engine is small, careful and honest about its own edges; the privacy work around paths, the `#missing` sentinel and the spawn verification are above the level this kind of package usually reaches. What holds it back is not the core: it is the useless types, the two places where correctness rests on prose a subclass is expected to read, the `main`/`default` drift in user-visible errors, and a per-call allocation budget larger than the work being done. Fix those five and this is a library I would reach for; ship it as is and the first serious subclass will find the cache seams.
+The engine is small, careful and honest about its own edges; the privacy work around paths, the `#missing` sentinel and the spawn verification are above the level this kind of package usually reaches. What holds it back is not the core: it is the two places where correctness rests on prose a subclass is expected to read, the `main`/`default` drift in user-visible errors, and a per-call allocation budget larger than the work being done. Fix those four and this is a library I would reach for; ship it as is and the first serious subclass will find the cache seams.
