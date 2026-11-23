@@ -761,7 +761,26 @@ spawn () { return {} };
 assert .throws (
 
 () => new Broken ( { name: 'app', manifest: { $inner: { $ping: () => 'pong' } } } ) .$ ( 'inner', 'ping' ),
-{ name: 'TypeError', message: 'spawn must return an App' }
+{ name: 'TypeError', message: "Couldn't process request at app/inner: spawn must return an App" }
+
+);
+
+} );
+
+test ( 'a spawn that returns no App reports the path that reached the manifest', () => {
+
+class Broken extends App {
+
+spawn () { return {} };
+
+};
+
+const app = new Broken ( { name: 'app', manifest: { $math: { $vector: { $ping: () => 'pong' } } } } );
+
+assert .throws (
+
+() => app .$ ( 'math', 'vector', 'ping' ),
+{ name: 'TypeError', message: "Couldn't process request at app/math: spawn must return an App" }
 
 );
 

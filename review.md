@@ -125,7 +125,12 @@ Most of what the first review flagged is gone, so this pass is shorter and mostl
 
   Nothing else had to move: `test.js` already calls `app .spawn ( { manifest: {} } )` and overrides it as `spawn ( options )`, and `README.md` already documents `App.prototype.spawn ( options )` together with the options object it receives, so the last line of drift between the three is closed.
 
-- **`spawn must return an App`** still says nothing about which manifest or path produced the bad subapp.
+- **`spawn must return an App` said nothing about which manifest or path produced the bad subapp.** Of the two guards around a spawned app, only the second was located: the one rejecting an app built on another manifest read `Couldn't process request at app/inner: …`, while the one rejecting a non-`App` was a bare `spawn must return an App`. In a tree where several branches override `spawn()`, that message left the reader to guess which request had just failed, and it was the odd one out among engine errors, which all name their path.
+
+  Both guards now read the same way, so the first throws `Couldn't process request at app/inner: spawn must return an App`. The path is the one already built for the lookup — the segment of the service is pushed before the cache is consulted — so a nested default manifest, which adds no segment, is blamed on the app holding it rather than on an empty one, exactly like the sibling guard.
+
+  Pinned by two tests: the existing `spawn must return an App` test now expects the located message, and a new one walks two levels in to assert the path names the branch that reached the manifest, `app/math`. `README.md` updates the exception in `app .$`, states in `spawn ( options )` and in its return value that both refusals are located by the path, and says the same among the notes.
+
 - **The fallback dispatches twice.** `$ ( path, '', ... argv )` re-enters the processor, re-copies the path and re-reads `manifest .$` after the guard already read it. Reusing the value already in hand would halve the work on the router path, which is the hot path for a routing manifest.
 
 ## Documentation drift

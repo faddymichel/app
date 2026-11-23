@@ -123,7 +123,7 @@ Whatever the resolved service yields, see [Service kinds](#service-kinds).
 - `TypeError`
   - : Thrown if `name` is given but is not a string: `Couldn't process request at app: service name must be a string. Provided is of type number`.
 - `TypeError`
-  - : Thrown if [`spawn()`](#appprototypespawn--options-) does not return an `App`: `spawn must return an App`.
+  - : Thrown if [`spawn()`](#appprototypespawn--options-) does not return an `App`: `Couldn't process request at app/inner: spawn must return an App`.
 - `TypeError`
   - : Thrown if [`spawn()`](#appprototypespawn--options-) returns an `App` wrapping another manifest: `Couldn't process request at app/inner: spawn must return an App wrapping the manifest it was given`.
 - `ReferenceError`
@@ -141,7 +141,7 @@ A subapp is named after the service holding it: the manifest held by `$inner` of
 
 The options object also carries the `cache` of the tree, so a subapp is built into the tree instead of being retrofitted into it. A subclass that rewrites the options must forward `cache` to `super`, otherwise its subapps start a tree of their own and a manifest reachable from both ends up wrapped twice. An app handed back by an override instead of a freshly built one keeps the cache it was built with, so it goes on resolving its own nested manifests in its own tree: the guarantee is one app per manifest **per cache**.
 
-Whatever it returns is checked before being cached: it must be an `App`, and it must wrap the manifest it was given. An override handing back the app of another manifest would otherwise poison the shared cache for the whole life of the tree, and the app itself is never read or altered to find out — it is asked.
+Whatever it returns is checked before being cached: it must be an `App`, and it must wrap the manifest it was given. Both refusals are located by the path that reached the manifest, so the message names the branch to fix. An override handing back the app of another manifest would otherwise poison the shared cache for the whole life of the tree, and the app itself is never read or altered to find out — it is asked.
 
 Override it in subclasses whose constructor has another signature, forwarding the options it receives.
 
@@ -182,7 +182,7 @@ console .log ( 'ping service of the nested manifest:', app .$ ( 'inner', 'ping' 
 
 #### Return value
 
-An `App` instance wrapping the `manifest` it was given. Returning anything else, or an app built on another manifest, makes the engine throw a `TypeError`.
+An `App` instance wrapping the `manifest` it was given. Returning anything else, or an app built on another manifest, makes the engine throw a `TypeError` naming the path of the request.
 
 ## Service kinds
 
@@ -485,7 +485,7 @@ try { app .$ ( 'todo', 'remove', 0 ) } catch ( { message } ) { console .log ( 'e
 
 - Lookup walks the prototype chain, so a manifest can inherit services from a base class or another manifest.
 - Subapps are cached per manifest object in a `WeakMap` carried from app to app through the options object, so a manifest reached from any branch of a tree always resolves to one single app, cycles included, and unreachable manifests stay collectable.
-- A subapp enters that cache only once it is checked: `spawn()` must return an `App`, and that app must wrap the manifest it was given.
+- A subapp enters that cache only once it is checked: `spawn()` must return an `App`, and that app must wrap the manifest it was given; either refusal names the path of the request.
 - A subclass constructor must forward the `cache` option to `super`, otherwise its subapps form a tree of their own.
 - A subapp is named after the service holding it, `inner` for the manifest held by `$inner` of `app`, while every path stays rooted at the app name; a nameless branch, such as the default service, names its subapp after the app holding it.
 - The name of an app is a non-empty string, or the default one: anything else throws `name must be a non-empty string`.

@@ -145,8 +145,10 @@ if ( ! subapp ) {
 
 subapp = this .spawn ( { name: named ? name : $ .name, manifest: service, cache: this .#cache } );
 
+// both guards are located by the path, so a rejected subapp says which request produced it
+
 if ( ! ( subapp instanceof App ) )
-throw new TypeError ( 'spawn must return an App' );
+throw new TypeError ( `Couldn't process request at ${ path .value }: spawn must return an App` );
 
 // a subapp is adopted only once it confirms it wraps the very manifest it was spawned for
 // so that a careless override cannot map a manifest to the app of another one, for the whole life of the tree
