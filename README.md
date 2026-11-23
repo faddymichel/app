@@ -497,6 +497,125 @@ console .log ( 'url service:', app .$ ( 'server', 'url' ) ); // 'http://localhos
 
 The path is private to the engine and cannot be forged from the outside: only the internal path object is recognised as such, any other first argument is read as a service name.
 
+## Exposing subapps and listing services
+
+The engine resolves services and nothing else: it hands back no `App` — `app .$ ( 'math' )` resolves *through* the subapp, it never gives it — and it lists nothing. Both are left to the app, deliberately: what an app exposes of itself is a decision of the app, not of the engine. A manifest that wants to hand a branch over, or to tell what it provides, says so with a service of its own; one that would rather keep its shape to itself simply provides none, and nothing leaks.
+
+### Handing a branch over
+
+The context of a function service carries the engine of the app that service lives in, so the shortest way for a branch to be handed over is to hand over its own engine:
+
+```js
+import App from '@faddymichel/app';
+
+const app = new App ( {
+
+	name: 'app',
+
+	manifest: {
+
+		$math: {
+
+			$engine: ( { $ } ) => $,
+
+			$add: ( context, a, b ) => a + b
+
+		}
+
+	}
+
+} );
+
+const math = app .$ ( 'math', 'engine' );
+
+console .log ( 'name of the branch engine:', math .name );                   // 'app/math'
+console .log ( 'add service called on the branch:', math ( 'add', 2, 3 ) );  // 5
+```
+
+To hand over the `App` itself, override [`spawn()`](#appprototypespawn--options-) and keep the subapps worth exposing. A branch is spawned the first time it is reached, so it enters the register as soon as a request walks into it:
+
+```js
+import App from '@faddymichel/app';
+
+class OpenApp extends App {
+
+	#branches = new Map;
+
+	spawn ( options ) {
+
+		const subapp = super .spawn ( options );
+
+		this .#branches .set ( options .name, subapp );
+
+		return subapp;
+
+	};
+
+	at ( name ) { return this .#branches .get ( name ) };
+
+};
+
+const app = new OpenApp ( { name: 'app', manifest: { $math: { $add: ( c, a, b ) => a + b } } } );
+
+console .log ( 'is the branch known before it is reached?', app .at ( 'math' ) !== undefined ); // false
+
+app .$ ( 'math', 'add', 2, 3 );
+
+const math = app .at ( 'math' );
+
+console .log ( 'name of the branch app:', math .name );                      // 'math'
+console .log ( 'is it rooted in the tree it came from?', math .root === app ); // true
+console .log ( 'add service of the branch app:', math .$ ( 'add', 2, 3 ) );  // 5
+```
+
+A branch used on its own roots its paths at its own name, `math` instead of `app/math`, since a path is walked from wherever the request starts.
+
+### Listing services
+
+A manifest knows its own services, and a function service is called with the manifest as `this`, so listing them is a walk of the prototype chain. Only property names are read, never the properties themselves, so a service defined as a getter is not run by the listing, and the app stays free to hide whatever it does not want to advertise:
+
+```js
+import App from '@faddymichel/app';
+
+const app = new App ( {
+
+	name: 'app',
+
+	manifest: {
+
+		$version: '1.0.0',
+
+		$ping: () => 'pong',
+
+		$secret: () => 'hidden',
+
+		$services () {
+
+			const names = new Set;
+
+			for ( let object = this; object && object !== Object .prototype; object = Object .getPrototypeOf ( object ) )
+			for ( const key of Object .getOwnPropertyNames ( object ) )
+			if ( key .startsWith ( '$' ) )
+			names .add ( key .slice ( 1 ) );
+
+			// the main service answers to the empty name, and some services are not for everyone
+
+			names .delete ( '' );
+			names .delete ( 'secret' );
+
+			return [ ... names ] .sort ();
+
+		}
+
+	}
+
+} );
+
+console .log ( 'services of the app:', app .$ ( 'services' ) ); // [ 'ping', 'services', 'version' ]
+```
+
+The same walk, run inside a branch, lists that branch; combined with a service handing the branch over, it is all a router, a CLI, or a help command needs.
+
 ## Example: a small application
 
 ```js
@@ -574,6 +693,7 @@ try { app .$ ( 'todo', 'drop', 0 ) } catch ( { message } ) { console .log ( 'err
 - The context is frozen, and its `$` and `path` are built only when they are read: `$` on the first read and kept afterwards, `path` copied afresh on every read, so a service reading neither pays for one object alone.
 - Names are never trimmed nor normalised: a blank name such as `'   '` is simply a name that is not found, so it reaches the main service as a fallback instead of being read as the empty name.
 - A main service that is a nested manifest routes the whole argument list into it, so an unknown name becomes the name of a service inside it; such a nameless branch adds no segment to the path.
+- The engine hands back no `App` and lists no service: exposing a branch, or telling what an app provides, is left to the app itself, see [Exposing subapps and listing services](#exposing-subapps-and-listing-services).
 - Error messages locate the app by its path, rooted at the app name: `app` at the root and `app/math` one level in.
 - A non-string name other than `undefined` throws: `Couldn't process request at app: service name must be a string. Provided is of type number`.
 

@@ -17,8 +17,8 @@ That said, it is a *convention*, not an abstraction: it buys very little over ca
 
 ## Smaller things
 
-- **No way to take a subapp.** `app .$ ( 'math' )` resolves *through* the subapp; there is no `app .at ( 'math' )` returning the `App`. Handing a branch to a collaborator currently requires a `spawn` override that captures it.
-- **No introspection.** Nothing lists the services an app provides, which makes a router, a CLI, or a help command awkward to build on top. Prototype chains and getters make it genuinely hard, so it may be a deliberate no — then say so.
+- **Subapps and introspection are the app's call, not the engine's.** `app .$ ( 'math' )` resolves *through* the subapp and never hands it back, and nothing lists what an app provides. Both are deliberate: what an app exposes of itself — a branch handed to a collaborator, a service listing for a router or a help command, or nothing at all — is a decision of the app, and the engine has no business making it. `README.md` now illustrates both: a branch handing its own engine over through `context .$`, a `spawn` override keeping the subapps worth exposing, and a `$services` service walking the manifest while hiding what it wants hidden.
+
 - **Examples drift.** `examples/` duplicates the README verbatim with no mechanism keeping them in sync, and nothing runs them. Add `"examples": "node --test examples"` or a test that executes each file, otherwise the two copies diverge on the first refactor.
 - **No CI, no lint, no changelog.** At `1.0.0` with a stability promise, `node --test` on push is the minimum.
 - **Formatting.** Zero indentation inside the class body and spaces before `.` are consistent and clearly intentional, but they will fight every default toolchain a contributor brings. A committed `.editorconfig` and a note in the README would cost nothing.
