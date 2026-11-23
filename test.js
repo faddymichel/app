@@ -660,6 +660,92 @@ assert .throws (
 
 } );
 
+test ( 'the context is frozen and holds fallback as its only own property', () => {
+
+const app = create ( { $context: context => context } );
+
+const context = app .$ ( 'context' );
+
+assert .ok ( Object .isFrozen ( context ) );
+assert .deepEqual ( Object .keys ( context ), [ 'fallback' ] );
+
+assert .throws ( () => { context .fallback = true }, TypeError );
+assert .throws ( () => { context .forged = true }, TypeError );
+
+} );
+
+test ( 'the context engine is built on first read and kept', () => {
+
+const app = create ( {
+
+$context: context => context,
+$ping: () => 'pong'
+
+} );
+
+const context = app .$ ( 'context' );
+
+assert .equal ( context .$, context .$ );
+assert .equal ( context .$ .name, 'app' );
+assert .equal ( context .$ ( 'ping' ), 'pong' );
+
+} );
+
+test ( 'a context built lazily still answers for the call that made it', () => {
+
+const app = create ( {
+
+$deep: {
+
+$context: context => context,
+$ping: () => 'pong'
+
+}
+
+} );
+
+// nothing was read during the call, so both members are built now
+
+const context = app .$ ( 'deep', 'context' );
+
+assert .equal ( context .$ .name, 'app/deep' );
+assert .equal ( context .$ ( 'ping' ), 'pong' );
+assert .deepEqual ( context .path, [ 'app', 'deep' ] );
+
+} );
+
+test ( 'the context path is copied on every read', () => {
+
+const app = create ( { $context: context => context } );
+
+const context = app .$ ( 'context' );
+
+assert .notEqual ( context .path, context .path );
+assert .deepEqual ( context .path, context .path );
+
+context .path .push ( 'forged' );
+
+assert .deepEqual ( context .path, [ 'app' ] );
+
+} );
+
+test ( 'the context tells a main service it caught a missing name', () => {
+
+const app = create ( {
+
+$ ( { fallback }, name ) { return { fallback, name } },
+
+$ping: ( { fallback } ) => fallback
+
+} );
+
+assert .equal ( app .$ ( 'ping' ), false );
+assert .deepEqual ( app .$ ( 'unknown', 1 ), { fallback: true, name: 'unknown' } );
+assert .deepEqual ( app .$ ( '' ), { fallback: false, name: undefined } );
+assert .deepEqual ( app .$ (), { fallback: false, name: undefined } );
+
+} );
+
 // the main service
 
 test ( 'the main service catches missing ones with the whole argument list', () => {

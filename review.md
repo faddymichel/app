@@ -19,6 +19,8 @@ That said, it is a *convention*, not an abstraction: it buys very little over ca
 
 ### 6. Allocation on every single service call
 
+**Checked.** `App .#Context` in `index.js` does exactly what this section asked: the instance is frozen in its constructor while its private fields stay writable, `$` is built on first read and memoised, `path` is copied on every read, and `fallback` stays a plain own property. The path it closes over is never mutated after a context exists — the object branch pushes its segment before any context is built, and a resolve answering `#missing` pushes nothing — so a lazily built `$` names itself exactly as the eager one did, even when read long after the call returned. `test.js` now covers it.
+
 Each function service costs: a `Path`, an `Array` copy of it, a `bind`, a `defineProperty` on the resulting function, and an `Object .freeze`. `defineProperty` on a fresh function per call is not cheap, and most services never touch `context .$`. Three fixes, in increasing order of payoff, none of which changes the public API.
 
 Make the context lazy.** A frozen object keeps its accessors, so `$` and `path` can be built only when a service actually reads them:
