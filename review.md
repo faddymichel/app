@@ -17,13 +17,7 @@ That said, it is a *convention*, not an abstraction: it buys very little over ca
 
 ## Problems worth fixing
 
-### 1. `spawn` defaults to the subclass — fixed
 
-```js
-spawn ( options ) { return new this .constructor ( options ) };
-```
-
-A subclass whose constructor has the *same* signature — the common case — no longer has to override `spawn`, so subapps can no longer degrade silently to plain `App` because an override was forgotten. The two guards that follow still catch a constructor with another signature, and the override point stays there for exactly those.
 
 ### 2. Class detection is a heuristic with a sharp edge
 

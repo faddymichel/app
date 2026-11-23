@@ -36,7 +36,7 @@ The package is ESM only and requires Node.js 18 or later.
 
 ## Constructor
 
-### `new App ( { name, manifest, cache } )`
+### `new App ( { name, manifest, root } )`
 
 Creates an app around a manifest.
 
@@ -46,8 +46,8 @@ Creates an app around a manifest.
   - : The name of the app, a non-empty string. It is given to the engine function and used as the root of every service path. Defaults to `'@faddymichel/app'`.
 - `manifest`
   - : An object of any class holding the services of the app. Both own and inherited properties are looked up, so class instances and objects created with `Object.create()` work as manifests.
-- `cache` <sub>optional</sub>
-  - : The `WeakMap` mapping each manifest object to the app wrapping it, shared by every app of the same tree. It is filled lazily, by [`spawn()`](#appprototypespawn--options-) alone: an app never registers itself in it, so building two apps on the same manifest and the same cache is safe, neither evicts the other. Defaults to a fresh `WeakMap`, which makes the app the root of its own tree.
+- `root` <sub>optional</sub>
+  - : The `App` at the root of the tree this app joins, whose cache — the `WeakMap` mapping each manifest object to the app wrapping it — every app of that tree shares. Left out, the app starts a tree of its own: it becomes its own root, owns a fresh cache, and registers itself in it, so any branch reaching its manifest resolves back to it. Every other entry is filled lazily, by [`spawn()`](#appprototypespawn--options-) alone, once the spawned app has been verified.
 
 #### Exceptions
 
@@ -58,7 +58,7 @@ Creates an app around a manifest.
 - `TypeError`
   - : Thrown if `manifest` is missing, `null`, a function, or a primitive.
 - `TypeError`
-  - : Thrown if `cache` is given but is not a `WeakMap`: `cache must be a WeakMap mapping manifests to apps`.
+  - : Thrown if `root` is given but is not an `App`: `root must be an App`.
 
 ```js
 import App from '@faddymichel/app';
@@ -72,8 +72,8 @@ class Services {
 try { new App ( { manifest: null } ) } catch ( { message } ) { console .log ( 'error message for a null manifest:', message ) };   // 'manifest must be a non-function object of any class'
 try { new App ( { manifest: () => {} } ) } catch ( { name } ) { console .log ( 'error name for a function manifest:', name ) };    // 'TypeError'
 try { new App () } catch ( { name } ) { console .log ( 'error name for a missing options object:', name ) };                       // 'TypeError'
-try { new App ( { name: '', manifest: {} } ) } catch ( { message } ) { console .log ( 'error message for an empty app name:', message ) };            // 'name must be a non-empty string'
-try { new App ( { manifest: {}, cache: new Map } ) } catch ( { name } ) { console .log ( 'error name for a cache that is not a WeakMap:', name ) };   // 'TypeError'
+try { new App ( { name: '', manifest: {} } ) } catch ( { message } ) { console .log ( 'error message for an empty app name:', message ) };     // 'name must be a non-empty string'
+try { new App ( { manifest: {}, root: {} } ) } catch ( { message } ) { console .log ( 'error message for a root that is not an App:', message ) };   // 'root must be an App'
 
 const app = new App ( { name: 'services', manifest: new Services () } );
 
@@ -126,10 +126,24 @@ Whatever the resolved service yields, see [Service kinds](#service-kinds).
   - : Thrown if [`spawn()`](#appprototypespawn--options-) does not return an `App`: `Couldn't process request at app/inner: spawn must return an App`.
 - `TypeError`
   - : Thrown if [`spawn()`](#appprototypespawn--options-) returns an `App` wrapping another manifest: `Couldn't process request at app/inner: spawn must return an App wrapping the manifest it was given`.
+- `TypeError`
+  - : Thrown if [`spawn()`](#appprototypespawn--options-) returns an `App` belonging to another tree: `Couldn't process request at app/inner: spawn must return an App rooted in the tree it was spawned for`.
 - `ReferenceError`
   - : Thrown if a named service is missing and the manifest has no default service: `App at app/math provides no service named "div"`.
 - `ReferenceError`
   - : Thrown if the default service is requested — no name, `undefined`, or an empty string — and the manifest has none: `App at app provides no main service`.
+
+### `App.prototype.root`
+
+A read-only getter returning the app at the root of the tree this app belongs to. An app that started its own tree answers itself, a subapp answers the app the tree was built from.
+
+```js
+import App from '@faddymichel/app';
+
+const app = new App ( { name: 'app', manifest: { $inner: { $ping: () => 'pong' } } } );
+
+console .log ( 'is an app that started its own tree its own root?', app .root === app );   // true
+```
 
 ## Instance methods
 
@@ -139,13 +153,17 @@ Creates the app wrapping a nested manifest. The engine calls it lazily, the firs
 
 A subapp is named after the service holding it: the manifest held by `$inner` of `app` becomes the app named `inner`. That name only shows when the subapp is kept aside and used on its own, since paths are walked from the root: reached through its parent, a service inside it still reports `app/inner`. A nested manifest reached as the default service adds no segment to the path and takes the name of the app holding it, whose path it shares. Since a manifest is spawned once for the whole tree, the name it gets is the one of the branch that reached it first.
 
-The options object also carries the `cache` of the tree, so a subapp is built into the tree instead of being retrofitted into it. A subclass that rewrites the options must forward `cache` to `super`, otherwise its subapps start a tree of their own and a manifest reachable from both ends up wrapped twice. An app handed back by an override instead of a freshly built one keeps the cache it was built with, so it goes on resolving its own nested manifests in its own tree: the guarantee is one app per manifest **per cache**.
+The options object also carries the `root` of the tree, so a subapp is built into the tree instead of being retrofitted into it: it borrows the cache of that root rather than starting one of its own. The default implementation builds the subapp with the very class of the app spawning it:
 
-Spawning is the only thing that fills the cache: an app never registers its own manifest in it, so a manifest that is both the root one of a tree and a nested one inside it is wrapped twice, once by the app built on it and once by the subapp spawned for it. A cycle such as `a → b → a` therefore spawns an app for `a` rather than looping back to the root app, and keeps looping over that one afterwards.
+```js
+spawn ( options ) { return new this .constructor ( options ) };
+```
 
-Whatever it returns is checked before being cached: it must be an `App`, and it must wrap the manifest it was given. Both refusals are located by the path that reached the manifest, so the message names the branch to fix. An override handing back the app of another manifest would otherwise poison the shared cache for the whole life of the tree, and the app itself is never read or altered to find out — it is asked.
+so a subclass whose constructor keeps the `{ name, manifest, root }` signature — the common case — inherits its whole tree for free, and no subapp degrades to a plain `App` because an override was forgotten. Override it in subclasses whose constructor has another signature, forwarding the options it receives along with whatever else that constructor needs.
 
-Override it in subclasses whose constructor has another signature, forwarding the options it receives.
+The app that starts a tree owns the cache and registers itself in it, so a manifest that is both the root one of a tree and a nested one inside it resolves back to the very app built on it: a cycle such as `a → b → a` loops back to the root app instead of spawning a second one for `a`. Every other entry is filled by `spawn()` alone.
+
+Whatever it returns is checked before being cached: it must be an `App`, it must wrap the manifest it was given, and it must be rooted in the tree it was spawned for. The three refusals are located by the path that reached the manifest, so the message names the branch to fix. An override handing back the app of another manifest would otherwise poison the shared cache for the whole life of the tree, and one handing back an app of another tree would hide duplicate state behind a shared manifest; the app itself is never read or altered to find out which manifest it wraps — it is asked.
 
 ```js
 import App from '@faddymichel/app';
@@ -154,9 +172,9 @@ class LoggedApp extends App {
 
 	#logger;
 
-	constructor ( { name, manifest, cache, logger } ) {
+	constructor ( { name, manifest, root, logger } ) {
 
-		super ( { name, manifest, cache } );
+		super ( { name, manifest, root } );
 
 		this .#logger = logger;
 
@@ -180,11 +198,11 @@ console .log ( 'ping service of the nested manifest:', app .$ ( 'inner', 'ping' 
 #### Parameters
 
 - `options`
-  - : An options object holding the `name` of the subapp — the name of the service holding it, such as `'inner'`, or the name of the app itself for a nameless branch such as the default service —, the nested `manifest` itself, and the `cache` shared by the whole tree, ready to be passed to a constructor.
+  - : An options object holding the `name` of the subapp — the name of the service holding it, such as `'inner'`, or the name of the app itself for a nameless branch such as the default service —, the nested `manifest` itself, and the `root` of the tree the subapp joins, ready to be passed to a constructor.
 
 #### Return value
 
-An `App` instance wrapping the `manifest` it was given. Returning anything else, or an app built on another manifest, makes the engine throw a `TypeError` naming the path of the request.
+An `App` instance wrapping the `manifest` it was given and rooted in the tree it was spawned for. Returning anything else, an app built on another manifest, or an app belonging to another tree, makes the engine throw a `TypeError` naming the path of the request.
 
 ## Service kinds
 
@@ -287,7 +305,7 @@ console .log ( 'sum of 2 and 3:', app .$ ( 'math', 'add', 2, 3 ) );             
 console .log ( 'length of the vector 3, 4:', app .$ ( 'math', 'vector', 'length', 3, 4 ) );       // 5
 ```
 
-A manifest may reference itself, in which case no new app is created.
+A manifest may reference itself, in which case no new app is created: the reference resolves back to the very app built on it.
 
 ```js
 import App from '@faddymichel/app';
@@ -489,10 +507,10 @@ try { app .$ ( 'todo', 'drop', 0 ) } catch ( { message } ) { console .log ( 'err
 ## Notes
 
 - Lookup walks the prototype chain, so a manifest can inherit services from a base class or another manifest.
-- Subapps are cached per manifest object in a `WeakMap` carried from app to app through the options object, so a manifest reached from any branch of a tree always resolves to one single app, cycles included, and unreachable manifests stay collectable.
-- That cache is filled lazily and by `spawn()` alone: an app never registers its own manifest, so two apps may be built on the same manifest and the same cache without either evicting the other, and a manifest that is both the root one and a nested one is wrapped twice — once by the app built on it, once by the subapp spawned for it.
-- A subapp enters that cache only once it is checked: `spawn()` must return an `App`, and that app must wrap the manifest it was given; either refusal names the path of the request.
-- A subclass constructor must forward the `cache` option to `super`, otherwise its subapps form a tree of their own.
+- Subapps are cached per manifest object in a `WeakMap` owned by the app at the root of the tree and shared by every app of it, carried from app to app through the `root` option, so a manifest reached from any branch of a tree always resolves to one single app, cycles included, and unreachable manifests stay collectable.
+- The app that starts a tree registers its own manifest in that cache, so a manifest that is both the root one and a nested one resolves back to the app built on it; every other entry is filled lazily, by `spawn()` alone.
+- A subapp enters that cache only once it is checked: `spawn()` must return an `App`, that app must wrap the manifest it was given, and it must be rooted in the tree it was spawned for; each refusal names the path of the request.
+- `spawn()` defaults to `new this .constructor ( options )`, so a subclass keeping the `{ name, manifest, root }` signature needs no override; a subclass with another signature must override it and forward `root` to `super`, otherwise its subapps start a tree of their own and the engine refuses them.
 - A subapp is named after the service holding it, `inner` for the manifest held by `$inner` of `app`, while every path stays rooted at the app name; a nameless branch, such as the default service, names its subapp after the app holding it.
 - The name of an app is a non-empty string, or the default one: anything else throws `name must be a non-empty string`.
 - A missing name is read as the empty name, so `app .$ ()`, `app .$ ( undefined )` and `app .$ ( '' )` are the very same request.
