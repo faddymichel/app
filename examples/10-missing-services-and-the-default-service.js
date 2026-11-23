@@ -6,7 +6,7 @@ const app = new App ( {
 
 	manifest: {
 
-		$ ( context, name, ... rest ) { return `unknown service '${ name }'` },
+		$ ( context, ... argv ) { return argv },
 
 		$ping: () => 'pong'
 
@@ -14,6 +14,8 @@ const app = new App ( {
 
 } );
 
-console .log ( 'ping service:', app .$ ( 'ping' ) );                             // 'pong'
-console .log ( 'default service for a missing name:', app .$ ( 'pong' ) );       // "unknown service 'pong'"
-console .log ( 'default service without a name:', app .$ () );                   // "unknown service 'undefined'"
+console .log ( 'ping service:', app .$ ( 'ping' ) );                                      // 'pong'
+console .log ( 'default service asked for by name:', app .$ ( '', 1, 2 ) );               // [ 1, 2 ]
+console .log ( 'default service without a name:', app .$ () );                            // []
+console .log ( 'default service caught as the fallback:', app .$ ( 'pong', 1 ) );         // [ 'pong', 1 ]
+console .log ( 'a blank name is a name, never found:', app .$ ( '   ' ) );                // [ '   ' ]

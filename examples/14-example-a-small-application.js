@@ -1,14 +1,5 @@
 import App from '@faddymichel/app';
 
-class Store {
-
-	#items = new Map;
-
-	set ( key, value ) { this .#items .set ( key, value ); return value };
-	get ( key ) { return this .#items .get ( key ) };
-
-};
-
 const items = [];
 
 const app = new App ( {
@@ -18,8 +9,6 @@ const app = new App ( {
 	manifest: {
 
 		$name: 'todo',
-
-		$store: new Store,
 
 		$todo: {
 
@@ -59,5 +48,5 @@ console .log ( 'number of todos after adding one:', app .$ ( 'todo', 'add', 'wri
 console .log ( 'is the first todo marked as done?', app .$ ( 'todo', 'done', 0 ) );           // true
 console .log ( 'todo list:', app .$ ( 'todo', 'list' ) );                                     // [ { title: 'write docs', done: true } ]
 
-try { app .$ ( 'todo', 'remove', 0 ) } catch ( { message } ) { console .log ( 'error message for an unknown todo action:', message ) };
-// "no todo action 'remove' at [app,todo]"
+try { app .$ ( 'todo', 'drop', 0 ) } catch ( { message } ) { console .log ( 'error message for an unknown todo action:', message ) };
+// "no todo action 'drop' at [app,todo]"
