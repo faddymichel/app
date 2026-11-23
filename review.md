@@ -17,6 +17,8 @@ That said, it is a *convention*, not an abstraction: it buys very little over ca
 
 ## Problems worth fixing
 
+*Fixed:* the self-registration moved out of the constructor into `#resolve`, where it only fills an empty cache entry, so a second app over the same manifest no longer evicts the first. The report below is kept for the record.
+
 ### 1. The constructor silently overwrites the cache
 
 The README guarantees "one app per manifest **per cache**", and `#resolve` enforces it carefully. The constructor then does `this .#cache .set ( manifest, this )` unconditionally: build two apps on the same manifest with the same cache and the second one evicts the first, so branches resolved earlier and later disagree about which app a manifest maps to. Either refuse to construct over an occupied entry, or do not overwrite, or document that the constructor wins. Right now the invariant is enforced on the lazy path and broken on the eager one.
