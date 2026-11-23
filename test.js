@@ -390,7 +390,13 @@ a .$b = b;
 const app = new Counted ( { name: 'app', manifest: a } );
 
 assert .equal ( app .$ ( 'b', 'a', 'b', 'a', 'ping' ), 'pong' );
-assert .equal ( spawns, 1 );
+
+// the cache is filled lazily, so the app built on `a` is not an entry of it:
+// the walk spawns one app for `b` and one for `a`, then loops over those two forever
+
+assert .equal ( spawns, 2 );
+assert .equal ( app .$ ( 'b', 'a', 'b', 'a', 'ping' ), 'pong' );
+assert .equal ( spawns, 2 );
 
 } );
 
@@ -405,14 +411,24 @@ assert .throws ( () => new App ( { manifest: {}, cache: WeakMap } ), TypeError )
 
 } );
 
-test ( 'an app registers itself in the cache under its own manifest', () => {
+test ( 'an app never registers itself in the cache', () => {
 
 const manifest = { $ping: () => 'pong' };
 const cache = new WeakMap;
 
 const app = new App ( { name: 'app', manifest, cache } );
 
-assert .equal ( cache .get ( manifest ), app );
+// a manifest enters the cache only when it is reached as a nested one
+
+assert .equal ( cache .get ( manifest ), undefined );
+
+// so two apps may be built on the same manifest and the same cache without either evicting the other
+
+const other = new App ( { name: 'other', manifest, cache } );
+
+assert .equal ( app .$ ( 'ping' ), 'pong' );
+assert .equal ( other .$ ( 'ping' ), 'pong' );
+assert .equal ( cache .get ( manifest ), undefined );
 
 } );
 

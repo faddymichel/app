@@ -17,9 +17,11 @@ That said, it is a *convention*, not an abstraction: it buys very little over ca
 
 ## Problems worth fixing
 
-### 1. The constructor silently overwrites the cache
+### 1. The cache is now filled lazily, and that trade should be documented
 
-The README guarantees "one app per manifest **per cache**", and `#resolve` enforces it carefully. The constructor then does `this .#cache .set ( manifest, this )` unconditionally: build two apps on the same manifest with the same cache and the second one evicts the first, so branches resolved earlier and later disagree about which app a manifest maps to. Either refuse to construct over an occupied entry, or do not overwrite, or document that the constructor wins. Right now the invariant is enforced on the lazy path and broken on the eager one.
+The constructor used to do `this .#cache .set ( manifest, this )` unconditionally, so building two apps on the same manifest with the same cache made the second evict the first, and the "one app per manifest **per cache**" guarantee held on the lazy path while breaking on the eager one. That line is gone: the constructor only stores the cache, and a manifest enters it in `#resolve` alone, once it has been spawned *and* checked. The invariant is enforced in a single place now, which is the right shape, and the test file pins it: the cache stays empty for a freshly built app, and two apps may share a manifest without stepping on each other.
+
+The trade is that a root app is not an entry of its own cache, so a manifest that is both the root one of a tree and a nested one inside it is wrapped twice — once by the app built on it, once by the subapp spawned for it. It shows in a cycle: `a → b → a` spawns an app for `a` instead of looping back to the root, then loops over that pair forever. The behaviour is honest — a lazy cache cannot know about an app it never spawned — and both the README and the cycle test say so now, but it is the kind of thing a reader will trip on, so keep it stated wherever the cache is described.
 
 ### 2. `spawn` defaults to `new App`, not to the subclass
 
