@@ -59,13 +59,13 @@ assert .ok ( new App ( { manifest: new ( class {} ) } ) instanceof App );
 
 // the engine
 
-test ( 'the engine is a stable bound function named @faddymichel/app by default', () => {
+test ( 'the engine is a stable bound function named app by default', () => {
 
 const app = new App ( { manifest: { $ping: () => 'pong' } } );
 
 assert .equal ( typeof app .$, 'function' );
 assert .equal ( app .$, app .$ );
-assert .equal ( app .$ .name, '@faddymichel/app' );
+assert .equal ( app .$ .name, 'app' );
 
 const { $ } = app;
 
