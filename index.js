@@ -78,7 +78,7 @@ throw new TypeError ( `Couldn't process request at ${ path.value }: service name
 
 // a missing name is read as the empty name, the name of the default service
 
-if ( ! argv .length || name === undefined )
+if ( name === undefined )
 name = '';
 
 const key = '$' + name;
@@ -177,9 +177,9 @@ throw new ReferenceError ( `App at ${ path .value } provides no service named "$
 
 };
 
-// classes that extends `App` should override `App .prototype .spawn ( manifest )` so that new subapps can be constructed using `App` subclasse constructor with the desired function signature
+// classes that extends `App` should override `App .prototype .spawn ( options )` so that new subapps can be constructed using `App` subclasse constructor with the desired function signature
 
-spawn ( manifest ) { return new App ( manifest ) };
+spawn ( options ) { return new App ( options ) };
 
 // `#verify` answers whether this app wraps the given manifest, so the engine can check a spawned app without the manifest ever leaving the app
 
