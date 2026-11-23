@@ -93,6 +93,48 @@ return path;
 
 static #missing = Symbol ( 'missing' );
 
+// `#Context` is the object handed to a function service as its first argument
+// it is frozen, and its members are built only when the service reads them,
+// so a service that only reads its arguments — the common case — costs one object and nothing else
+
+static #Context = class Context {
+
+#app;
+#path;
+#engine;
+
+constructor ( app, path, fallback ) {
+
+this .#app = app;
+this .#path = path;
+
+// true only for a main service catching a request for a service that was missing,
+// in which case the first argument is the name that was asked for
+
+this .fallback = fallback;
+
+// freezing the instance leaves the private fields writable,
+// so the engine can still be built and kept on first read
+
+Object .freeze ( this );
+
+};
+
+get $ () {
+
+return this .#engine ??= Object .defineProperty (
+
+this .#app .#engine .bind ( this .#app, App .#path ( this .#path ) ),
+'name', { value: this .#path .value }
+
+);
+
+};
+
+get path () { return [ ... this .#path ] };
+
+};
+
 #processor ( ... argv ) {
 
 const manifest = this .#manifest;
@@ -165,22 +207,7 @@ return service;
 
 case 'function':
 
-return service .call ( manifest, Object .freeze ( {
-
-$: Object .defineProperty (
-
-this .#engine .bind ( this, App .#path ( path ) ),
-'name', { value: path .value }
-
-),
-path: [ ... path ],
-
-// true only for a main service catching a request for a service that was missing,
-// in which case the first argument is the name that was asked for
-
-fallback
-
-} ), ... rest );
+return service .call ( manifest, new App .#Context ( this, path, fallback ), ... rest );
 
 // non-function/non-null object service is manifest of inner subapp
 
