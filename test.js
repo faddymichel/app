@@ -156,6 +156,7 @@ const context = app .$ ( 'context' );
 assert .ok ( Object .isFrozen ( context ) );
 assert .equal ( typeof context .$, 'function' );
 assert .ok ( Array .isArray ( context .path ) );
+assert .equal ( context .fallback, false );
 
 } );
 
@@ -679,6 +680,33 @@ assert .deepEqual ( app .$ (), [] );
 
 } );
 
+test ( 'the context tells a service whether it was reached as a fallback', () => {
+
+const app = create ( {
+
+$ ( { fallback }, ... argv ) { return { fallback, argv } },
+
+$ping: ( { fallback } ) => fallback
+
+} );
+
+// a service reached by its own name was not caught
+
+assert .equal ( app .$ ( 'ping' ), false );
+
+// and so is the main service when it is the one being asked for
+
+assert .deepEqual ( app .$ (), { fallback: false, argv: [] } );
+assert .deepEqual ( app .$ ( '' ), { fallback: false, argv: [] } );
+assert .deepEqual ( app .$ ( '', 1, 2 ), { fallback: false, argv: [ 1, 2 ] } );
+
+// the main service catching a missing name is told so, and reads that name first
+
+assert .deepEqual ( app .$ ( 'pong' ), { fallback: true, argv: [ 'pong' ] } );
+assert .deepEqual ( app .$ ( 'route', 1, 2 ), { fallback: true, argv: [ 'route', 1, 2 ] } );
+
+} );
+
 test ( 'the main service is requested by an empty or missing name', () => {
 
 const app = create ( { $: () => 'main' } );
@@ -800,6 +828,30 @@ $ping: () => 'pong'
 assert .equal ( app .$ ( 'ping' ), 'pong' );
 assert .deepEqual ( app .$ ( 'list', 1, 2 ), [ 'list', 1, 2 ] );
 assert .equal ( app .$ ( 'unknown', 3 ), 'app:unknown' );
+
+} );
+
+test ( 'a nested main manifest decides the fallback for its own services', () => {
+
+const app = create ( {
+
+$: {
+
+$list: ( { fallback }, ... argv ) => ( { fallback, argv } ),
+
+$ ( { fallback }, name ) { return { fallback, name } }
+
+}
+
+} );
+
+// the subapp was reached through the main service, but it resolved `list` by its name
+
+assert .deepEqual ( app .$ ( 'list', 1 ), { fallback: false, argv: [ 1 ] } );
+
+// while its own main service was the one catching the missing name
+
+assert .deepEqual ( app .$ ( 'unknown' ), { fallback: true, name: 'unknown' } );
 
 } );
 
