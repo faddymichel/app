@@ -4,9 +4,9 @@ class LoggedApp extends App {
 
 	#logger;
 
-	constructor ( { name, manifest, cache, logger } ) {
+	constructor ( { name, manifest, root, logger } ) {
 
-		super ( { name, manifest, cache } );
+		super ( { name, manifest, root } );
 
 		this .#logger = logger;
 

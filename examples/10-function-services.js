@@ -13,7 +13,7 @@ class Counter {
 
 };
 
-const app = new App ( { name: 'app', manifest: { $counter: Counter } } );
+const app = new App ( { name: 'app', manifest: { $counter: ( ... argv ) => new Counter ( ... argv ) } } );
 
 const counter = app .$ ( 'counter', 10 );
 

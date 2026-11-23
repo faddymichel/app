@@ -1,37 +1,55 @@
 # A frank review of `App`
 
+Read with the whole repo open: `index.js` (~150 lines), `test.js`, `README.md`, `examples/`.
+Short version: the idea is coherent and the implementation is careful, but the documentation oversells it, one documented rule is plainly false, and the whole package is small enough that most teams would paste it rather than depend on it.
+
+## What it actually is
+
+A manifest is a plain object whose `$…` properties are services; `app .$ ( 'a', 'b', 1 )` walks the nesting and calls the leaf with an injected context. That is it. Everything else — the cache, the tree, the fallback — is plumbing around that one move.
+
+So the real question is not “is the code good?” (it is) but “does the sigil convention buy more than it costs?”. For a router, a CLI, or a plugin host, probably yes: the main-service fallback and the per-branch engine are genuinely nice. For ordinary application wiring, it replaces `services .math .add ( 2, 3 )` — typed, jump-to-definition, zero runtime — with a stringly-typed call that can only fail at runtime. The README never admits that trade-off exists.
+
+## Things that are wrong
+
+**The `null` rule is false as written.** The README says, twice, “`null` is not a value a service can yield” and “a service with nothing to answer answers `false`”. The engine never inspects return values: `case 'function': return service .call ( … )` hands back `null` untouched. What is treated as missing is the *stored property value*, which only matters for primitive/object services. Fix the prose; as written it makes people write worse services for no reason.
+
+**`examples/06-app-prototype-spawn-options.js` is not a program.** It is a single method body, `spawn ( options ) { … }`, and it is published (`files` includes `examples`). `node examples/06…` is a syntax error. Either fold it into example 07 or make it a runnable snippet.
+
+**A subclass overriding `get $` gets inconsistent dispatch.** `#resolve` reaches subapps through the public getter (`subapp .$ ( path, … rest )`), so an override is honoured there, but `#Context` builds its engine from `this .#app .#engine` directly, bypassing it. Pick one: either always go through the getter, or always through `#engine` and document `$` as final.
+
+**“Nothing leaks” is not true.** Function services are called with the manifest as `this`, so any single service can hand the entire branch to anyone. The encapsulation argument in *Exposing subapps and listing services* only holds against outside callers, and it is undercut by the fact that nearly every example uses arrow functions, which throw that `this` away — including the ones immediately preceding the listing example that depends on it.
+
+**Two error messages are not curated like the rest.** `new App ()` throws V8’s “Cannot destructure property 'name' of 'undefined'”, and `app .$ ( null )` reports “of type object”. Everything else in the library has a hand-written message; these two should too.
+
+## Design concerns
+
+- **Subapp names are traversal-order dependent.** A manifest shared by two branches is spawned once and keeps the name of whichever branch arrived first. The README calls this out, but “the name depends on call order” makes `subapp .name` unreliable for exactly the shared manifests where you would want it. Consider naming by the path that spawned it, or dropping the name from the subapp and keeping it on the request.
+- **No existence check.** There is no `has`/`can`, so testing whether a service exists means `try`/`catch` or a main service. For a library sold as a router engine that is a real gap.
+- **Missing-service errors are `ReferenceError`.** Callers that want to distinguish “the engine could not route this” from “my service threw a ReferenceError” have to match on message text. A small `App .ResolutionError extends ReferenceError` would cost nothing and be catchable.
+- **Asking for a branch is surprising.** `app .$ ( 'math' )` throws `App at app/math provides no main service`, which is correct but reads like a bug the first time. Worth one line in the docs next to “it never gives it”.
+- **A promise stored as a service value is walked as a manifest** and fails with the same “no main service” message. Documented, but the failure mode is opaque; a `typeof service .then === 'function'` guard with a dedicated message would save someone an hour.
+- **Names are never validated.** A service named `a/b` produces an ambiguous path in every error message. Either reject `/` in names or build paths from the array, not the joined string, when reporting.
+- **The laziness is oversold.** The README is proud that `$` and `path` are built on demand, but every single request already allocates a `Path`, a `rest` array from `let [ name, … rest ] = argv`, and a `Context`. The lazy getters save one bind on a path that already allocates three objects. Keep them, stop advertising them.
+
+## Code nitpicks
+
+- `#verify ( manifest )` is unnecessary: private fields are accessible across instances of the declaring class, and the line right below it already does `subapp .#root !== this .#root`. Use `subapp .#manifest !== service` and delete the method, or use a verifier for both — the current mix is inconsistent.
+- `#resolve` has five parameters and two jobs. The spawn / validate / cache block deserves its own `#subapp ( path, manifest, name )`.
+- `#Context` holds the engine’s live `path` array in `#route`. Nothing mutates it today, because the object case and the function case are exclusive, but that is an invariant one refactor away from breaking silently. Copy on construction, or comment the invariant where the mutation happens, not where the copy happens.
+- `fallback` is an own enumerable property while `$` and `path` are prototype getters, so `{ … context }` loses two thirds of the context. Destructuring works, spreading quietly does not.
+- Root validation happens after `#manifest` and `#engine` are already assigned. Validate all three options first, then build.
+- The zero-indentation class body and the trailing `};` after every method are going to cost you contributors. That is a style call and it is yours to make, but it is the first thing a reader notices and it reads as careless rather than deliberate.
+
+## Docs and packaging
+
+The README is thorough and genuinely well organised, and the fact that every snippet exists as a runnable file is excellent practice. But it is also roughly fifteen times the size of the implementation, the *Notes* section restates the entire document a third time, and the register (“it is asked”, “nothing leaks”, “no heuristic”) argues with an objection nobody raised. Cut *Notes* to the half-dozen genuine gotchas and the document gets better, not thinner.
+
+Packaging is clean: ESM only, `exports`, `sideEffects: false`, sane `engines`. Missing: type declarations (for a stringly-typed API, a `.d.ts` is the least you can offer), and `test.js` probably does not need to ship in the tarball.
+
+## Tests
+
+Good coverage of the interesting parts — cycles, cache counts, the three `spawn` refusals, path forging, getters read once. Gaps worth closing: a function service returning `null` (which would have caught the documentation bug), `app .name` on a spawned subapp, a subclass overriding `get $`, a service whose getter throws, and a manifest shared by two branches asserting which name it ends up with.
+
 ## Verdict
 
-About 150 lines of engine, a dependency-free ESM package, a README that is better written than most libraries ten times its size, and a test file that actually tests the hard parts. The core idea — a manifest is any object, a service is a `$…` property, and one variadic callable walks the tree — is coherent and pleasant to use.
-
-That said, it is a *convention*, not an abstraction: it buys very little over calling functions directly, and it pays for that with stringly-typed calls and a subclass contract that can silently break. Below is what I would fix before telling anyone this is `1.0.0`.
-
-## What genuinely works
-
-- **The `$` prefix.** It is the single best decision in the design: `__proto__`, `constructor`, `toString` and friends can never be reached by a service name, so the whole class of prototype-pollution and builtin-collision bugs is gone by construction, without a single guard.
-- **The private `Path` class.** Paths cannot be forged from the outside because the only recogniser is a private class that never escapes, and `Symbol.species` keeps `map`/`slice` from leaking it. `#path()` building by `push` to dodge the `new Array ( 7 )` overload is the kind of detail most people get wrong.
-- **The `#missing` sentinel.** Reading the value once and letting the caller decide what a miss means is the right shape, and it is what makes "a getter is read exactly once per request" true rather than aspirational.
-- **`#verify`.** Asking a spawned app whether it wraps the manifest, instead of reading its internals, is the correct way to validate an override, and refusing to cache a bad answer avoids poisoning the tree for its whole life.
-- **Error locality.** Every message names the path. Naming the bound engine after the path so it shows in stack traces is a small, real gift to whoever debugs this at 3am.
-- **The tests.** Cycles, null-prototype manifests, numeric-looking names, getter counting, cache sharing, rejected spawns — this is a serious test file, not a smoke test.
-
-## Smaller things
-
-- **Subapps and introspection are the app's call, not the engine's.** `app .$ ( 'math' )` resolves *through* the subapp and never hands it back, and nothing lists what an app provides. Both are deliberate: what an app exposes of itself — a branch handed to a collaborator, a service listing for a router or a help command, or nothing at all — is a decision of the app, and the engine has no business making it. `README.md` now illustrates both: a branch handing its own engine over through `context .$`, a `spawn` override keeping the subapps worth exposing, and a `$services` service walking the manifest while hiding what it wants hidden.
-
-- **Examples drift.** `examples/` duplicates the README verbatim with no mechanism keeping them in sync, and nothing runs them. Add `"examples": "node --test examples"` or a test that executes each file, otherwise the two copies diverge on the first refactor.
-- **No CI, no lint, no changelog.** At `1.0.0` with a stability promise, `node --test` on push is the minimum.
-- **Formatting.** Zero indentation inside the class body and spaces before `.` are consistent and clearly intentional, but they will fight every default toolchain a contributor brings. A committed `.editorconfig` and a note in the README would cost nothing.
-- **Shipping `test.js` in `files`.** Harmless, slightly unusual; `examples` earns its place, the test file less so.
-
-## Untested paths I would add
-
-- a subclass that forgets to forward `cache`;
-- a frozen plain function service, and a generator function service;
-- a getter-defined *named* service (the read-once guarantee is tested only for `$`);
-- two apps constructed on the same manifest with the same cache (issue 1);
-- the default app name, to pin the path it produces.
-
-## Bottom line
-
-The engine is small, careful and honest about its own edges; the privacy work around paths, the `#missing` sentinel and the spawn verification are above the level this kind of package usually reaches. What holds it back is not the core: it is the two places where correctness rests on prose a subclass is expected to read, and a per-call allocation budget larger than the work being done. Fix those three and this is a library I would reach for; ship it as is and the first serious subclass will find the cache seams.
+Solid, deliberate, well tested, ~150 lines. The invariants it chose to enforce — shared cache per tree, spawn validation, private paths — are the right ones, and the spawn guards in particular show someone who thought about how subclasses fail. Fix the `null` claim, fix example 06, fix the `$`-override inconsistency, add types, and halve the README; then it is a small library I would be comfortable recommending to anyone who actually wants dynamic dispatch by name, and still would not recommend to anyone who does not.
