@@ -62,6 +62,11 @@ this .#cache = root .#cache;
 
 get $ () { return this .#engine };
 
+// `root` exposes the app at the root of the tree this app belongs to
+// an app that started its own tree answers itself
+
+get root () { return this .#root };
+
 static #Path = class Path extends Array {
 
 static get [ Symbol .species ] () { return Array }
@@ -198,7 +203,7 @@ if ( ! subapp ) {
 
 subapp = this .spawn ( { name: named ? name : this .#engine .name, manifest: service, root: this .#root } );
 
-// both guards are located by the path, so a rejected subapp says which request produced it
+// the three guards are located by the path, so a rejected subapp says which request produced it
 
 if ( ! ( subapp instanceof App ) )
 throw new TypeError ( `Couldn't process request at ${ path .value }: spawn must return an App` );
@@ -208,6 +213,12 @@ throw new TypeError ( `Couldn't process request at ${ path .value }: spawn must 
 
 if ( ! subapp .#verify ( service ) )
 throw new TypeError ( `Couldn't process request at ${ path .value }: spawn must return an App wrapping the manifest it was given` );
+
+// a subapp that did not keep our root started a tree of its own, with a cache of its own
+// caching it here would hide duplicate state behind a shared manifest, so it is refused instead
+
+if ( subapp .#root !== this .#root )
+throw new TypeError ( `Couldn't process request at ${ path .value }: spawn must return an App rooted in the tree it was spawned for` );
 
 this .#cache .set ( service, subapp );
 

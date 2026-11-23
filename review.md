@@ -27,9 +27,11 @@ That settles what the lazy cache could not:
 - **Cycles close on the root.** `a → b → a` finds `a` in the cache from the very first call and loops back to the app the user built, instead of spawning a twin of it and looping over the pair forever. The README and the cycle test can now state the plain rule rather than an exception to it.
 - **The tree can talk about itself.** `#root` is a real field, so rootness is `this === this .#root` and a `get root ()` is one line away — the side benefit a `#parent` field was wanted for, without the field or a stamping method.
 
-What is left is the half of issue 3 that nothing here could close on its own. The thing a subclass must forward is now an `App`, and the constructor rejects anything else, so a dropped `root` can no longer smuggle in a foreign or malformed cache — it can only start a second tree in silence. A `spawn` returning a root app passes both guards, the parent caches it, and the duplicate state surfaces much later. One located `TypeError` comparing the root of the spawned app against `this .#root` closes it, and the comparison is now on a value the engine already holds.
+Issue 3 is closed in full now. The thing a subclass must forward is an `App`, and the constructor rejects anything else, so a dropped `root` can no longer smuggle in a foreign or malformed cache — it can only start a second tree in silence. That last silence is gone too: a `spawn` returning a root app used to pass both guards and be cached, leaving the duplicate state to surface much later, and a third located `TypeError` now compares the root of the spawned app against `this .#root` and refuses it — a comparison on a value the engine already holds.
 
-Two things to pin while the shape is fresh: that a freshly built app is already an entry of its own cache, and that a subapp is written into the cache only after `#verify`, so a rejected `spawn` leaves the tree untouched. And wherever the cache is described, state the rule in one line: a root owns its manifest, every other app in the tree is spawned, verified and owned by its parent.
+So three things are checked before a subapp is adopted, all located by the path: it is an `App`, it wraps the manifest it was spawned for, and it is rooted in this tree. Anything else leaves the cache untouched.
+
+Two things to pin while the shape is fresh: that a freshly built app is already an entry of its own cache, and that a subapp is written into the cache only after those guards, so a rejected `spawn` leaves the tree untouched. And wherever the cache is described, state the rule in one line: a root owns its manifest, every other app in the tree is spawned, verified and owned by its parent.
 
 ### 2. `spawn` defaults to `new App`, not to the subclass
 
