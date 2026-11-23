@@ -30,6 +30,10 @@ this .#manifest = manifest;
 this .#engine = Object .defineProperty ( this .#processor .bind ( this ), 'name', { value: name } );
 this .#cache = cache;
 
+// the app registers itself so that any branch reaching this manifest resolves back to this very app
+
+this .#cache .set ( manifest, this );
+
 };
 
 // `$` exposes the engine: the bound processor function that resolves service names against the manifest
@@ -114,13 +118,6 @@ throw new ReferenceError ( `App at ${ path .value } provides no service named "$
 #resolve ( path, name, service, rest ) {
 
 const manifest = this .#manifest;
-
-// the app registers itself so that any branch reaching this manifest resolves back to this very app
-// registering here rather than in the constructor fills the entry only when it is free,
-// so a second app built over the same manifest with the same cache never evicts the first
-
-if ( ! this .#cache .has ( manifest ) )
-this .#cache .set ( manifest, this );
 
 switch ( typeof service ) {
 
