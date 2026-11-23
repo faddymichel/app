@@ -17,10 +17,6 @@ That said, it is a *convention*, not an abstraction: it buys very little over ca
 
 ## Problems worth fixing
 
-### 5. The default app name contains the path separator
-
-`'@faddymichel/app'` is the default name, `/` is the path separator, so an unnamed app reports `@faddymichel/app/inner` — a three-segment path for a one-level tree, and `context .path` reads `[ '@faddymichel/app', 'inner' ]`, which no one will enjoy logging. Default to `'app'`, or escape separators when joining.
-
 ### 6. Allocation on every single service call
 
 Each function service costs: a `Path`, an `Array` copy of it, a `bind`, a `defineProperty` on the resulting function, and a `Object .freeze`. `defineProperty` on a fresh function per call is not cheap, and most services never touch `context .$`. Making `$` and `path` lazy accessors on the frozen context, or memoising the bound engine per app-and-path, would remove nearly all of it without changing the API. For a library whose whole point is being tiny and in the hot path of every call, this deserves a benchmark in the repo.

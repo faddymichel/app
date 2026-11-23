@@ -16,7 +16,7 @@ export default class App {
 // `root` is the app at the root of the tree this app joins
 // it is left out by the app that starts a tree, and that app becomes its own root
 
-constructor ( { name = '@faddymichel/app', manifest, root } ) {
+constructor ( { name = 'app', manifest, root } ) {
 
 // the App constructor takes a manifest: a non-null, non-function object of any class
 // a manifest holds the services provided by this app, whether owned or inherited
