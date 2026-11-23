@@ -141,11 +141,16 @@ Most of what the first review flagged is gone, so this pass is shorter and mostl
 
 ## Documentation drift
 
-- The difference in what the default service receives is still undocumented: as a fallback it gets the whole `argv`, name included, but when asked for explicitly with `''` it gets only the arguments after the name.
-- That a default service may be a **nested manifest**, and that as a fallback it then receives the unknown name as its first service name, is in the tests but nowhere in `README.md`. It is the most interesting routing trick the engine offers and deserves its own section.
-- `README.md` says the default service is reached "when omitted, `undefined`, or an empty string". True, but any unknown name reaches it too, through the fallback; the test that asserts `'   '` returns `'default'` relies on that, not on blank names being normalised. Worth one sentence so nobody reads it as trimming.
-- `examples/13` and the matching `README.md` snippet still define a `Store` class and a `$store` service that is never exercised. As written, `app .$ ( 'store', 'get', 'x' )` would throw, since `Store` exposes `get` and not `$get` — which is actually a good lesson about the `$` prefix. Either show it or drop it.
-- The end to end test uses the action `'drop'` while the README example uses `'remove'`; aligning them keeps the two readable side by side.
+- **What the default service receives was left to the reader.** The two ways into it hand it two different argument lists: asked for by name it is a service like any other and only gets what follows the name, while caught as the fallback it gets the whole original argument list, the unknown name first, which is the only reason it can route at all. `README.md` now says it twice — in the parameters of `app .$`, where `name` and `arguments` each carry half of the rule, and in the default service section, where a short list and one example print `app .$ ( '', 1, 2 )`, `app .$ ()` and `app .$ ( 'pong', 1 ) ` side by side — and a note repeats it among the rules.
+
+- **A default service that is a nested manifest had no section of its own.** It was one paragraph buried under missing services, although it is the whole routing story: the argument list is handed over untouched, so a name that was not found becomes the name of a service inside the inner manifest, and the empty name walks into it just the same, asking it for its own default service. It is now `### The default service as a router`, next to the other service kinds, with an example that reaches the inner `list` by the fallback and by the empty name alike, and it restates that such a nameless branch adds no segment to the path and names its subapp after the app holding it.
+
+- **"omitted, `undefined`, or an empty string" read as the whole story.** Any unknown name reaches the default service too, through the fallback, which is what makes `app .$ ( '   ' )` answer instead of throwing — nothing is trimmed, a blank name is simply a name that is never found. The parameters of `app .$` now say so, the default service section shows `app .$ ( '   ' )` coming back as `[ '   ' ]`, and a note spells out that names are never normalised.
+
+- **The `Store` of the small application was never exercised.** It defined a class, instantiated it as `$store`, and then no line in the example touched it — and `app .$ ( 'store', 'get', 'x' )` would have thrown anyway, since `Store` exposes `get` and not `$get`. It is dropped from the `README.md` snippet, which now matches the end to end test exactly. `examples/13` still carries it and must follow, either by dropping it as well or by renaming its methods `$set` and `$get` and calling them, which would make the lesson about the `$` prefix explicit.
+
+- **The end to end test and the README example disagreed on the unknown action.** The test asks for `'drop'`, the README asked for `'remove'`, so the two could not be read side by side. `README.md` now says `drop`, in the call and in the message it prints.
+
 
 ## Test gaps
 

@@ -110,9 +110,9 @@ app .$ ( name, ... arguments )
 #### Parameters
 
 - `name` <sub>optional</sub>
-  - : The name of the service, without its leading `$`. When omitted, `undefined`, or an empty string, the **default service** (the property named `$`) is requested: a missing name is read as the empty name, so the three forms are one and the same request.
+  - : The name of the service, without its leading `$`. When omitted, `undefined`, or an empty string, the **default service** (the property named `$`) is requested: a missing name is read as the empty name, so the three forms are one and the same request. A name the manifest does not hold reaches the default service too, as a fallback, and nothing is trimmed or normalised on the way: a blank name such as `'   '` is a name like any other, it is simply never found.
 - `arguments` <sub>optional</sub>
-  - : Values forwarded to the service. For a nested manifest, the first of them is read as the name of the inner service, and so on.
+  - : Values forwarded to the service. For a nested manifest, the first of them is read as the name of the inner service, and so on. Asked for by name, the default service receives only the arguments that follow the name; reached as the fallback, it receives the whole argument list, the unknown name first.
 
 #### Return value
 
@@ -301,7 +301,14 @@ console .log ( 'ping service reached through the self references:', app .$ ( 'se
 
 ### Missing services and the default service
 
-A service whose value is `undefined` or `null` is treated as missing. When the manifest has a property named `$` — the default service — it is called with the whole original argument list after the context, which makes it a natural router or fallback. The manifest is walked once per request: the value of `$` the engine reads to decide is the very value it dispatches, so a default service defined as a getter is read exactly once.
+A service whose value is `undefined` or `null` is treated as missing, and so is a name the manifest does not hold at all. When the manifest has a property named `$` — the default service — the request falls back to it instead of throwing, which makes it a natural router. The manifest is walked once per request: the value of `$` the engine reads to decide is the very value it dispatches, so a default service defined as a getter is read exactly once.
+
+The default service is reached two ways, and it is not handed the same arguments in both:
+
+- **asked for by name** — `app .$ ()`, `app .$ ( undefined )` or `app .$ ( '' )` — it receives only the arguments that follow the name, exactly like any other service;
+- **caught as the fallback**, because the requested name is missing, it receives the whole original argument list, the unknown name first, so it can route on it.
+
+Names are never trimmed nor normalised: a blank name such as `'   '` is a name like any other, it is simply never found, so it reaches the default service through the fallback and arrives as its first argument.
 
 ```js
 import App from '@faddymichel/app';
@@ -312,7 +319,7 @@ const app = new App ( {
 
 	manifest: {
 
-		$ ( context, name, ... rest ) { return `unknown service '${ name }'` },
+		$ ( context, ... argv ) { return argv },
 
 		$ping: () => 'pong'
 
@@ -320,12 +327,32 @@ const app = new App ( {
 
 } );
 
-console .log ( 'ping service:', app .$ ( 'ping' ) );                             // 'pong'
-console .log ( 'default service for a missing name:', app .$ ( 'pong' ) );       // "unknown service 'pong'"
-console .log ( 'default service without a name:', app .$ () );                   // "unknown service 'undefined'"
+console .log ( 'ping service:', app .$ ( 'ping' ) );                                      // 'pong'
+console .log ( 'default service asked for by name:', app .$ ( '', 1, 2 ) );               // [ 1, 2 ]
+console .log ( 'default service without a name:', app .$ () );                            // []
+console .log ( 'default service caught as the fallback:', app .$ ( 'pong', 1 ) );         // [ 'pong', 1 ]
+console .log ( 'a blank name is a name, never found:', app .$ ( '   ' ) );                // [ '   ' ]
 ```
 
-The default service may itself be a **nested manifest**, in which case the whole original argument list is routed into it: the name that was not found becomes the name of a service inside the inner manifest. Such a manifest adds no segment to the path, so services inside it report the parent path, and the subapp wrapping it takes the name of the app holding it.
+Without a default service, the engine throws, with a message that tells a missing named service from a missing default one.
+
+```js
+import App from '@faddymichel/app';
+
+const app = new App ( { name: 'app', manifest: { $math: { $add: ( c, a, b ) => a + b } } } );
+
+try { app .$ ( 'math', 'div', 6, 3 ) } catch ( { message } ) { console .log ( 'error message for a missing named service:', message ) };
+// 'App at app/math provides no service named "div"'
+
+try { app .$ () } catch ( { message } ) { console .log ( 'error message for a missing default service:', message ) };
+// 'App at app provides no main service'
+```
+
+### The default service as a router
+
+The default service may itself be a **nested manifest**, which turns the fallback into routing: the whole original argument list is handed to the inner app, so the name that was not found becomes the name of a service inside it, and the arguments that followed it follow it still. Asked for by name, the same manifest is simply walked into, so `app .$ ( '', 'list', 1 )` reaches the `list` service of the inner manifest, and `app .$ ()` asks that inner manifest for *its* own default service.
+
+Such a manifest is a nameless branch: it adds no segment to the path, so services inside it report the path of the parent, and the subapp wrapping it takes the name of the app holding it.
 
 ```js
 import App from '@faddymichel/app';
@@ -352,21 +379,8 @@ const app = new App ( {
 
 console .log ( 'ping service:', app .$ ( 'ping' ) );                                      // 'pong'
 console .log ( 'list service of the default manifest:', app .$ ( 'list', 1 ) );           // [ 'list', 1 ]
+console .log ( 'the same service asked for by the empty name:', app .$ ( '', 'list', 1 ) ); // [ 'list', 1 ]
 console .log ( 'default service of the default manifest:', app .$ ( 'nope' ) );           // "unknown service 'nope' at [app]"
-```
-
-Without a default service, the engine throws, with a message that tells a missing named service from a missing default one.
-
-```js
-import App from '@faddymichel/app';
-
-const app = new App ( { name: 'app', manifest: { $math: { $add: ( c, a, b ) => a + b } } } );
-
-try { app .$ ( 'math', 'div', 6, 3 ) } catch ( { message } ) { console .log ( 'error message for a missing named service:', message ) };
-// 'App at app/math provides no service named "div"'
-
-try { app .$ () } catch ( { message } ) { console .log ( 'error message for a missing default service:', message ) };
-// 'App at app provides no main service'
 ```
 
 ## The service context
@@ -418,15 +432,6 @@ The path is private to the engine and cannot be forged from the outside: only th
 ```js
 import App from '@faddymichel/app';
 
-class Store {
-
-	#items = new Map;
-
-	set ( key, value ) { this .#items .set ( key, value ); return value };
-	get ( key ) { return this .#items .get ( key ) };
-
-};
-
 const items = [];
 
 const app = new App ( {
@@ -436,8 +441,6 @@ const app = new App ( {
 	manifest: {
 
 		$name: 'todo',
-
-		$store: new Store,
 
 		$todo: {
 
@@ -477,8 +480,8 @@ console .log ( 'number of todos after adding one:', app .$ ( 'todo', 'add', 'wri
 console .log ( 'is the first todo marked as done?', app .$ ( 'todo', 'done', 0 ) );           // true
 console .log ( 'todo list:', app .$ ( 'todo', 'list' ) );                                     // [ { title: 'write docs', done: true } ]
 
-try { app .$ ( 'todo', 'remove', 0 ) } catch ( { message } ) { console .log ( 'error message for an unknown todo action:', message ) };
-// "no todo action 'remove' at [app,todo]"
+try { app .$ ( 'todo', 'drop', 0 ) } catch ( { message } ) { console .log ( 'error message for an unknown todo action:', message ) };
+// "no todo action 'drop' at [app,todo]"
 ```
 
 ## Notes
@@ -491,6 +494,9 @@ try { app .$ ( 'todo', 'remove', 0 ) } catch ( { message } ) { console .log ( 'e
 - The name of an app is a non-empty string, or the default one: anything else throws `name must be a non-empty string`.
 - A missing name is read as the empty name, so `app .$ ()`, `app .$ ( undefined )` and `app .$ ( '' )` are the very same request.
 - A missing name is routed to the default service with the value the engine already read, so a manifest is walked once per request and a `$` defined as a getter is read exactly once.
+- Asked for by name, the default service receives only the arguments that follow the name; caught as the fallback, it receives the whole argument list, the unknown name first.
+- Names are never trimmed nor normalised: a blank name such as `'   '` is simply a name that is not found, so it reaches the default service as a fallback instead of being read as the empty name.
+- A default service that is a nested manifest routes the whole argument list into it, so an unknown name becomes the name of a service inside it; such a nameless branch adds no segment to the path.
 - Error messages locate the app by its path, rooted at the app name: `app` at the root and `app/math` one level in.
 - A non-string name other than `undefined` throws: `Couldn't process request at app: service name must be a string. Provided is of type number`.
 
