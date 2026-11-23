@@ -172,7 +172,9 @@ Nothing from the list is left open.
 
 The second of the two optional additions is now in place: the call signature is variadic and hard to infer, so a hand written `index.d.ts` ships with the module. It declares the `Manifest` a non-null, non-function object of any class, the `Engine` as a callable taking an optional name followed by any arguments and carrying the `name` it is given, the frozen `Context` with its bound `$` and its plain `string[]` path, the `Options` object holding `name`, `manifest` and the `cache` of the tree, and the default exported `App` with its constructor, its `$` getter and its overridable `spawn ( options )` — the same options object on both sides, so a subclass restating its own signature is typed by the one it forwards.
 
-Two lines of `package.json` have to follow, and are all that is left of this section: `"types": "./index.d.ts"` — in the root and in the `exports` entry, before `import`, since a conditional map is read in order — so that the declarations are actually found, and `"sideEffects": false`, since the module only declares a class and lets a bundler drop it when it is never imported.
+The two lines `package.json` had to follow are now in place, and with them the section is closed. `"types": "./index.d.ts"` sits at the root and first in the `exports` entry, before `import`, since a conditional map is read in order, so the declarations are found whichever way a consumer resolves the package. `"sideEffects": false` sits next to it, since the module only declares a class, which lets a bundler drop it when it is never imported.
+
+One line had to follow those two: `index.d.ts` joins the `files` array, without which the declarations would be announced by `types` and never published.
 
 ## Verdict
 
