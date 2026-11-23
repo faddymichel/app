@@ -1,0 +1,177 @@
+[32m✔ constructor rejects non-object manifests [90m(2.345954ms)[39m[39m
+[32m✔ constructor rejects a name that is not a non-empty string [90m(0.311843ms)[39m[39m
+[32m✔ constructor rejects a missing options object [90m(0.159688ms)[39m[39m
+[32m✔ constructor accepts objects of any class [90m(0.201692ms)[39m[39m
+[32m✔ the engine is a stable bound function named app by default [90m(0.350869ms)[39m[39m
+[31m✖ the app name is given at construction and roots every path [90m(0.311532ms)[39m[39m
+[32m✔ service names must be strings [90m(0.365067ms)[39m[39m
+[32m✔ primitive services are returned as they are [90m(0.182662ms)[39m[39m
+[32m✔ function services are called with the manifest as this [90m(0.159984ms)[39m[39m
+[31m✖ function services receive the context then the arguments [90m(0.271285ms)[39m[39m
+[32m✔ a function service is always called, never constructed [90m(0.157374ms)[39m[39m
+[32m✔ a frozen function service is called like any other [90m(0.123155ms)[39m[39m
+[32m✔ a class service throws as any class called without new [90m(0.100692ms)[39m[39m
+[32m✔ a class is provided through a wrapper calling new itself [90m(0.445697ms)[39m[39m
+[32m✔ functions are never walked into as manifests [90m(0.083924ms)[39m[39m
+[32m✔ object services are nested manifests [90m(0.14455ms)[39m[39m
+[32m✔ numeric looking names do not break paths [90m(0.091495ms)[39m[39m
+[32m✔ a manifest may reference itself [90m(0.066999ms)[39m[39m
+[32m✔ a nested manifest may have a null prototype [90m(0.104576ms)[39m[39m
+[32m✔ the $ prefix keeps object builtins out of the way [90m(0.145849ms)[39m[39m
+[32m✔ subapps are cached per manifest object [90m(0.122141ms)[39m[39m
+[32m✔ a subapp is named after the service holding it [90m(0.17326ms)[39m[39m
+[32m✔ a cycle resolves back to the very app that was built [90m(0.129281ms)[39m[39m
+[32m✔ constructor rejects a root that is not an App [90m(0.111634ms)[39m[39m
+[32m✔ an app given no root starts a tree and owns its manifest in it [90m(0.10386ms)[39m[39m
+[32m✔ two apps built on one manifest start two trees [90m(0.11252ms)[39m[39m
+[32m✔ every app of a tree answers the app that started it [90m(0.1198ms)[39m[39m
+[32m✔ spawn receives the root of the tree [90m(0.09912ms)[39m[39m
+[32m✔ an app rooted in another tree cannot be adopted [90m(0.150234ms)[39m[39m
+[32m✔ inherited properties are services too [90m(0.125767ms)[39m[39m
+[31m✖ the context engine reaches siblings by their bare name [90m(0.11731ms)[39m[39m
+[31m✖ the context engine is named after the current path [90m(0.07924ms)[39m[39m
+[32m✔ the context path is a plain array copy [90m(0.175271ms)[39m[39m
+[32m✔ the path cannot be forged from the outside [90m(0.107473ms)[39m[39m
+[32m✔ the context is frozen and holds fallback as its only own property [90m(0.140629ms)[39m[39m
+[31m✖ the context engine is built on first read and kept [90m(0.090796ms)[39m[39m
+[31m✖ a context built lazily still answers for the call that made it [90m(0.093029ms)[39m[39m
+[32m✔ the context path is copied on every read [90m(0.128395ms)[39m[39m
+[32m✔ the context tells a main service it caught a missing name [90m(0.170482ms)[39m[39m
+[32m✔ the main service catches missing ones with the whole argument list [90m(0.109186ms)[39m[39m
+[32m✔ the main service is requested by an empty or missing name [90m(0.081817ms)[39m[39m
+[32m✔ a missing name is read as the empty name [90m(0.103627ms)[39m[39m
+[32m✔ an empty argument list takes the same route as the empty name [90m(0.149653ms)[39m[39m
+[32m✔ the main service may be a nested manifest [90m(0.090198ms)[39m[39m
+[32m✔ a nested main manifest keeps the path of its parent [90m(0.196382ms)[39m[39m
+[32m✔ a nested main manifest is reached without a name [90m(0.084098ms)[39m[39m
+[32m✔ a nested main manifest catches missing names as a router [90m(0.130105ms)[39m[39m
+[32m✔ the main service is read once per request [90m(0.144545ms)[39m[39m
+[32m✔ a main manifest is read once when it catches a missing name [90m(0.096036ms)[39m[39m
+[32m✔ undefined and null services are missing [90m(0.133125ms)[39m[39m
+[32m✔ a missing nested service reports its path [90m(0.093979ms)[39m[39m
+[32m✔ spawn returns an App by default [90m(0.055505ms)[39m[39m
+[32m✔ spawn defaults to the class of the app spawning it [90m(0.164457ms)[39m[39m
+[31m✖ spawn is overridable for subclasses [90m(0.159943ms)[39m[39m
+[32m✔ spawn must return an App [90m(0.117325ms)[39m[39m
+[32m✔ a spawn that returns no App reports the path that reached the manifest [90m(0.131612ms)[39m[39m
+[32m✔ spawn must return an App wrapping the manifest it was given [90m(0.142905ms)[39m[39m
+[32m✔ spawn must return an App rooted in the tree it was spawned for [90m(0.106006ms)[39m[39m
+[32m✔ an app wrapping another manifest is neither adopted nor rewritten [90m(0.131927ms)[39m[39m
+[32m✔ a rejected spawn leaves the tree untouched [90m(0.126518ms)[39m[39m
+[31m✖ a small application works end to end [90m(0.130926ms)[39m[39m
+[34mℹ tests 61[39m
+[34mℹ suites 0[39m
+[34mℹ pass 53[39m
+[34mℹ fail 8[39m
+[34mℹ cancelled 0[39m
+[34mℹ skipped 0[39m
+[34mℹ todo 0[39m
+[34mℹ duration_ms 25.298072[39m
+
+[31m✖ failing tests:[39m
+
+test at test.js:76:1
+[31m✖ the app name is given at construction and roots every path [90m(0.311532ms)[39m[39m
+  TypeError: Cannot read private member #engine from an object whose class did not declare it
+      at get $ (file:///home/faddy/app/index.js:127:13)
+      at Object.$here (file:///home/faddy/app/test.js:81:24)
+      at #resolve (file:///home/faddy/app/index.js:210:17)
+      at #processor (file:///home/faddy/app/index.js:158:33)
+      at TestContext.<anonymous> (file:///home/faddy/app/test.js:86:22)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+
+test at test.js:142:1
+[31m✖ function services receive the context then the arguments [90m(0.271285ms)[39m[39m
+  TypeError: Cannot read private member #engine from an object whose class did not declare it
+      at get $ (file:///home/faddy/app/index.js:127:13)
+      at TestContext.<anonymous> (file:///home/faddy/app/test.js:157:33)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test.js:594:1
+[31m✖ the context engine reaches siblings by their bare name [90m(0.11731ms)[39m[39m
+  TypeError: Cannot read private member #engine from an object whose class did not declare it
+      at get $ (file:///home/faddy/app/index.js:127:13)
+      at Object.$url (file:///home/faddy/app/test.js:602:10)
+      at #resolve (file:///home/faddy/app/index.js:210:17)
+      at #processor (file:///home/faddy/app/index.js:158:33)
+      at #resolve (file:///home/faddy/app/index.js:254:16)
+      at #processor (file:///home/faddy/app/index.js:158:33)
+      at TestContext.<anonymous> (file:///home/faddy/app/test.js:611:22)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+
+test at test.js:615:1
+[31m✖ the context engine is named after the current path [90m(0.07924ms)[39m[39m
+  TypeError: Cannot read private member #engine from an object whose class did not declare it
+      at get $ (file:///home/faddy/app/index.js:127:13)
+      at Object.$here (file:///home/faddy/app/test.js:619:11)
+      at #resolve (file:///home/faddy/app/index.js:210:17)
+      at #processor (file:///home/faddy/app/index.js:158:33)
+      at TestContext.<anonymous> (file:///home/faddy/app/test.js:625:22)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+
+test at test.js:677:1
+[31m✖ the context engine is built on first read and kept [90m(0.090796ms)[39m[39m
+  TypeError: Cannot read private member #engine from an object whose class did not declare it
+      at get $ (file:///home/faddy/app/index.js:127:13)
+      at TestContext.<anonymous> (file:///home/faddy/app/test.js:688:26)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test.js:694:1
+[31m✖ a context built lazily still answers for the call that made it [90m(0.093029ms)[39m[39m
+  TypeError: Cannot read private member #engine from an object whose class did not declare it
+      at get $ (file:///home/faddy/app/index.js:127:13)
+      at TestContext.<anonymous> (file:///home/faddy/app/test.js:711:26)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+
+test at test.js:1004:1
+[31m✖ spawn is overridable for subclasses [90m(0.159943ms)[39m[39m
+  TypeError: Cannot read private member #engine from an object whose class did not declare it
+      at get $ (file:///home/faddy/app/index.js:127:13)
+      at Object.$spy (file:///home/faddy/app/test.js:1029:32)
+      at #resolve (file:///home/faddy/app/index.js:210:17)
+      at #processor (file:///home/faddy/app/index.js:158:33)
+      at #resolve (file:///home/faddy/app/index.js:254:16)
+      at #processor (file:///home/faddy/app/index.js:158:33)
+      at TestContext.<anonymous> (file:///home/faddy/app/test.js:1034:22)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+
+test at test.js:1170:1
+[31m✖ a small application works end to end [90m(0.130926ms)[39m[39m
+  TypeError: Cannot read private member #engine from an object whose class did not declare it
+      at get $ (file:///home/faddy/app/index.js:127:13)
+      at Object.$add (file:///home/faddy/app/test.js:1184:10)
+      at #resolve (file:///home/faddy/app/index.js:210:17)
+      at #processor (file:///home/faddy/app/index.js:158:33)
+      at #resolve (file:///home/faddy/app/index.js:254:16)
+      at #processor (file:///home/faddy/app/index.js:158:33)
+      at TestContext.<anonymous> (file:///home/faddy/app/test.js:1217:22)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)

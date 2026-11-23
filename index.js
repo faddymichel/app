@@ -99,14 +99,18 @@ static #missing = Symbol ( 'missing' );
 
 static #Context = class Context {
 
-#app;
-#path;
-#engine;
+// private names are lexically scoped, so none of these may repeat a name App declares:
+// a `#path` or an `#engine` here would shadow `App .#path` and `App .prototype .#engine`
+// inside this body, and every read of `$` would throw instead of reaching them
 
-constructor ( app, path, fallback ) {
+#app;
+#route;
+#bound;
+
+constructor ( app, route, fallback ) {
 
 this .#app = app;
-this .#path = path;
+this .#route = route;
 
 // true only for a main service catching a request for a service that was missing,
 // in which case the first argument is the name that was asked for
@@ -122,16 +126,16 @@ Object .freeze ( this );
 
 get $ () {
 
-return this .#engine ??= Object .defineProperty (
+return this .#bound ??= Object .defineProperty (
 
-this .#app .#engine .bind ( this .#app, App .#path ( this .#path ) ),
-'name', { value: this .#path .value }
+this .#app .#engine .bind ( this .#app, App .#path ( this .#route ) ),
+'name', { value: this .#route .value }
 
 );
 
 };
 
-get path () { return [ ... this .#path ] };
+get path () { return [ ... this .#route ] };
 
 };
 

@@ -19,6 +19,10 @@ That said, it is a *convention*, not an abstraction: it buys very little over ca
 
 ### 6. Allocation on every single service call
 
+**Fixed — the failure was mine, not the suite's.** Eight tests died with `TypeError: Cannot read private member #engine from an object whose class did not declare it`, and all eight of them had one thing in common: they read `context .$`. The lazy context shipped with a private name collision. `App .#Context` declared `#path` and `#engine` of its own, and private names are lexically scoped, so inside the context body `this .#app .#engine` resolved to the *context's* `#engine` on an `App` instance, and `App .#path ( ... )` would have resolved to the context's `#path` on the `App` constructor right after. The eager version never had the problem because it closed over plain variables.
+
+The context fields are now `#app`, `#route` and `#bound`, which shadow nothing `App` declares, so `#engine` and `#path` reach the names they always meant. `test.js` needed no change: it was reporting a real bug, exactly where it lived.
+
 **Checked.** `App .#Context` in `index.js` does exactly what this section asked: the instance is frozen in its constructor while its private fields stay writable, `$` is built on first read and memoised, `path` is copied on every read, and `fallback` stays a plain own property. The path it closes over is never mutated after a context exists — the object branch pushes its segment before any context is built, and a resolve answering `#missing` pushes nothing — so a lazily built `$` names itself exactly as the eager one did, even when read long after the call returned. `test.js` now covers it.
 
 Each function service costs: a `Path`, an `Array` copy of it, a `bind`, a `defineProperty` on the resulting function, and an `Object .freeze`. `defineProperty` on a fresh function per call is not cheap, and most services never touch `context .$`. Three fixes, in increasing order of payoff, none of which changes the public API.
