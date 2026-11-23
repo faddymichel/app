@@ -131,7 +131,13 @@ Most of what the first review flagged is gone, so this pass is shorter and mostl
 
   Pinned by two tests: the existing `spawn must return an App` test now expects the located message, and a new one walks two levels in to assert the path names the branch that reached the manifest, `app/math`. `README.md` updates the exception in `app .$`, states in `spawn ( options )` and in its return value that both refusals are located by the path, and says the same among the notes.
 
-- **The fallback dispatches twice.** `$ ( path, '', ... argv )` re-enters the processor, re-copies the path and re-reads `manifest .$` after the guard already read it. Reusing the value already in hand would halve the work on the router path, which is the hot path for a routing manifest.
+- **The fallback dispatched twice.** A missing name re-entered the engine with `$ ( path, '', ... argv )`, so a single request walked the manifest twice: the guard read `manifest .$` to decide, and the re-entry then re-copied the path, re-validated the name, and read `manifest .$` all over again to obtain the very value the guard had just held. On a routing manifest, where every unknown name is meant to reach the default service, that is the hot path.
+
+  The dispatch is now a private method of its own. `#resolve ( path, name, service, rest )` takes a value the processor has already read and does what the `switch` did — return a primitive, call or construct a function, walk into a nested manifest — and answers with the private `App .#missing` symbol when there is nothing to dispatch, which no service can ever be mistaken for since the symbol never leaves the class. The processor reads `'$' + name` once, hands that value to `#resolve`, and on a miss reads `manifest .$` once and hands that value straight to `#resolve` too, with the whole `argv` as arguments. Nothing is looked up twice, the path is not re-copied, and the name is not re-validated.
+
+  Behaviour is unchanged: the default service still receives the name that was not found as its first argument, a nested default manifest still adds no segment to the path and is still named after the app holding it, and a manifest whose `$` is missing still reports the main service error without ever recursing, since the fallback is only taken for a name that is not the empty one.
+
+  Pinned by two tests counting the reads of a `$` defined as a getter: one read when it catches a missing name, one when it is asked for by the empty name or by no name at all, where there used to be three, and one read when the default service is a nested manifest routing an unknown name. `README.md` states, in the default service section and among the notes, that a manifest is walked once per request so such a getter is read exactly once.
 
 ## Documentation drift
 

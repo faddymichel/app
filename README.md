@@ -301,7 +301,7 @@ console .log ( 'ping service reached through the self references:', app .$ ( 'se
 
 ### Missing services and the default service
 
-A service whose value is `undefined` or `null` is treated as missing. When the manifest has a property named `$` — the default service — it is called with the whole original argument list after the context, which makes it a natural router or fallback.
+A service whose value is `undefined` or `null` is treated as missing. When the manifest has a property named `$` — the default service — it is called with the whole original argument list after the context, which makes it a natural router or fallback. The manifest is walked once per request: the value of `$` the engine reads to decide is the very value it dispatches, so a default service defined as a getter is read exactly once.
 
 ```js
 import App from '@faddymichel/app';
@@ -490,6 +490,7 @@ try { app .$ ( 'todo', 'remove', 0 ) } catch ( { message } ) { console .log ( 'e
 - A subapp is named after the service holding it, `inner` for the manifest held by `$inner` of `app`, while every path stays rooted at the app name; a nameless branch, such as the default service, names its subapp after the app holding it.
 - The name of an app is a non-empty string, or the default one: anything else throws `name must be a non-empty string`.
 - A missing name is read as the empty name, so `app .$ ()`, `app .$ ( undefined )` and `app .$ ( '' )` are the very same request.
+- A missing name is routed to the default service with the value the engine already read, so a manifest is walked once per request and a `$` defined as a getter is read exactly once.
 - Error messages locate the app by its path, rooted at the app name: `app` at the root and `app/math` one level in.
 - A non-string name other than `undefined` throws: `Couldn't process request at app: service name must be a string. Provided is of type number`.
 

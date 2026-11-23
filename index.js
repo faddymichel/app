@@ -62,14 +62,18 @@ return path;
 
 };
 
+// `#missing` is the answer of `#resolve` for a service whose value is undefined or null
+// it stays private, so no service can ever yield it and be read as a missing one
+
+static #missing = Symbol ( 'missing' );
+
 #processor ( ... argv ) {
 
-const { $ } = this;
 const manifest = this .#manifest;
 
 // processor path is private to it and cannot be forged
 // it is copied on entry so that no caller ever sees it mutated
-const path = App .#path ( argv [ 0 ] instanceof App .#Path ? argv .shift () : [ $ .name ] );
+const path = App .#path ( argv [ 0 ] instanceof App .#Path ? argv .shift () : [ this .#engine .name ] );
 
 let [ name, ... rest ] = argv;
 
@@ -81,11 +85,39 @@ throw new TypeError ( `Couldn't process request at ${ path.value }: service name
 if ( name === undefined )
 name = '';
 
-const key = '$' + name;
-
 // both owned and Inherited properties are treated as services
 
-const service = manifest [ key ];
+const resolved = this .#resolve ( path, name, manifest [ '$' + name ], rest );
+
+if ( resolved !== App .#missing )
+return resolved;
+
+// Service whose value is undefined or null is treated as missing
+// in this case the main service is provided with full argv to be fully free on how to operate this call
+// it is dispatched with the value just read, so a single request never walks the manifest twice
+
+if ( name !== '' ) {
+
+const main = manifest .$;
+
+if ( main !== undefined && main !== null )
+return this .#resolve ( path, '', main, argv );
+
+};
+
+if ( name === '' )
+throw new ReferenceError ( `App at ${ path .value } provides no main service` );
+
+throw new ReferenceError ( `App at ${ path .value } provides no service named "${ name }"` );
+
+};
+
+// `#resolve` dispatches a service value that the processor already holds
+// and answers `#missing` when there is nothing to dispatch, so the caller alone decides what a miss means
+
+#resolve ( path, name, service, rest ) {
+
+const manifest = this .#manifest;
 
 switch ( typeof service ) {
 
@@ -107,7 +139,7 @@ const context = Object .freeze ( {
 
 $: Object .defineProperty (
 
-$ .bind ( this, App .#path ( path ) ),
+this .#engine .bind ( this, App .#path ( path ) ),
 'name', { value: path .value }
 
 ),
@@ -143,7 +175,7 @@ let subapp = this .#cache .get ( service );
 
 if ( ! subapp ) {
 
-subapp = this .spawn ( { name: named ? name : $ .name, manifest: service, cache: this .#cache } );
+subapp = this .spawn ( { name: named ? name : this .#engine .name, manifest: service, cache: this .#cache } );
 
 // both guards are located by the path, so a rejected subapp says which request produced it
 
@@ -166,16 +198,9 @@ return subapp .$ ( path, ... rest );
 
 };
 
-// Service whose value is undefined or null is treated as missing
-// in this case the main service is provided with full argv to be fully free on how to operate this call
+// there was nothing to dispatch: the caller decides whether a main service catches it or an error is thrown
 
-if ( manifest .$ !== undefined && manifest .$ !== null )
-return $ ( path, '', ... argv );
-
-if ( name === '' )
-throw new ReferenceError ( `App at ${ path .value } provides no main service` );
-
-throw new ReferenceError ( `App at ${ path .value } provides no service named "${ name }"` );
+return App .#missing;
 
 };
 

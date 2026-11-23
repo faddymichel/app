@@ -675,6 +675,48 @@ assert .equal ( app .$ ( 'unknown', 3 ), 'app:unknown' );
 
 } );
 
+test ( 'the main service is read once per request', () => {
+
+let reads = 0;
+
+const app = create ( {
+
+get $ () { reads ++; return ( context, ... argv ) => argv }
+
+} );
+
+assert .deepEqual ( app .$ ( 'unknown', 1 ), [ 'unknown', 1 ] );
+assert .equal ( reads, 1 );
+
+reads = 0;
+
+assert .deepEqual ( app .$ ( '', 1 ), [ 1 ] );
+assert .equal ( reads, 1 );
+
+reads = 0;
+
+assert .deepEqual ( app .$ (), [] );
+assert .equal ( reads, 1 );
+
+} );
+
+test ( 'a default manifest is read once when it catches a missing name', () => {
+
+let reads = 0;
+
+const router = { $ ( context, name ) { return `routed:${ name }` } };
+
+const app = create ( {
+
+get $ () { reads ++; return router }
+
+} );
+
+assert .equal ( app .$ ( 'unknown' ), 'routed:unknown' );
+assert .equal ( reads, 1 );
+
+} );
+
 // missing services
 
 test ( 'undefined and null services are missing', () => {
