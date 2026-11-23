@@ -2,7 +2,7 @@
 
 A tiny engine that turns a plain manifest object into an app of nested services.
 
-A **manifest** is any non-null, non-function object. Every property of it whose name starts with `$` is a **service**. An `App` wraps a manifest, carries a **name** that roots every service path, and exposes a single callable entry point, `app.$`, that resolves a service by name, walks into nested manifests, and calls or constructs functions with a frozen context.
+A **manifest** is any non-null, non-function object. Every property of it whose name starts with `$` is a **service**. An `App` wraps a manifest, carries a **name** that roots every service path, and exposes a single callable entry point, `app.$`, that resolves a service by name, walks into nested manifests, and calls functions with a frozen context.
 
 ```js
 import App from '@faddymichel/app';
@@ -223,7 +223,7 @@ console .log ( 'port service:', app .$ ( 'port' ) );       // 8080
 
 ### Function services
 
-A plain function is called with the manifest as `this`, the [context](#the-service-context) as first argument, and the remaining arguments after it.
+A function is called with the manifest as `this`, the [context](#the-service-context) as first argument, and the remaining arguments after it. There is one rule and no heuristic: a function service is always called, never constructed.
 
 ```js
 import App from '@faddymichel/app';
@@ -243,7 +243,7 @@ const app = new App ( {
 console .log ( 'sum of 1, 2 and 3:', app .$ ( 'sum', 1, 2, 3 ) ); // 6
 ```
 
-A class — detected by a non-writable `prototype` — is constructed instead.
+A class handed over as a service is therefore called too, and throws exactly as any class does when called without `new`. To expose one, wrap it in a plain function that constructs it:
 
 ```js
 import App from '@faddymichel/app';
@@ -261,7 +261,7 @@ class Counter {
 
 };
 
-const app = new App ( { name: 'app', manifest: { $counter: Counter } } );
+const app = new App ( { name: 'app', manifest: { $counter: ( ... argv ) => new Counter ( ... argv ) } } );
 
 const counter = app .$ ( 'counter', 10 );
 
@@ -405,7 +405,7 @@ console .log ( 'default service of the default manifest:', app .$ ( 'nope' ) ); 
 
 ## The service context
 
-Every function or class service receives a frozen context object as its first argument.
+Every function service receives a frozen context object as its first argument.
 
 - `context.$`
   - : An engine bound to the manifest the service lives in, so sibling services are reached by their bare name. Its `name` is the current path, the app name at the root and `app/server` inside `server`, which makes stack traces readable.
@@ -507,6 +507,7 @@ try { app .$ ( 'todo', 'drop', 0 ) } catch ( { message } ) { console .log ( 'err
 ## Notes
 
 - Lookup walks the prototype chain, so a manifest can inherit services from a base class or another manifest.
+- A function service is always called, never constructed: a class exposed as a service throws as it would when called without `new`, so wrap it in a plain function calling `new`.
 - Subapps are cached per manifest object in a `WeakMap` owned by the app at the root of the tree and shared by every app of it, carried from app to app through the `root` option, so a manifest reached from any branch of a tree always resolves to one single app, cycles included, and unreachable manifests stay collectable.
 - The app that starts a tree registers its own manifest in that cache, so a manifest that is both the root one and a nested one resolves back to the app built on it; every other entry is filled lazily, by `spawn()` alone.
 - A subapp enters that cache only once it is checked: `spawn()` must return an `App`, that app must wrap the manifest it was given, and it must be rooted in the tree it was spawned for; each refusal names the path of the request.

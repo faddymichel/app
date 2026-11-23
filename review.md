@@ -19,19 +19,6 @@ That said, it is a *convention*, not an abstraction: it buys very little over ca
 
 
 
-### 2. Class services are gone
-
-
-
-Class detection was a heuristic with a sharp edge, so support for class services has been removed: a function service is always called, never constructed.
-
-The old rule was `Object .getOwnPropertyDescriptor ( service, 'prototype' ) ?.writable === false`, the usual trick, and it was wrong in both directions:
-
-- `Object .freeze ( someplainfunction )` makes `prototype` non-writable, so a frozen plain function was suddenly `new`-ed;
-- any class downlevelled to ES5 is a plain function, so it was called and `this` was `undefined` in strict mode.
-
-Neither is exotic — freezing exported functions is common, and bundlers still target ES5 in places. Now there is a single rule to document: a function service is called. A class handed over as a service throws exactly as any class does when called without `new`, and the explicit escape hatch is a plain `$name` wrapper that calls `new` itself.
-
 ### 3. Terminology drift: "default" versus "main"
 
 The docs and the tests say **default service**. The errors say `provides no main service`. One request, two names, and the one users see in production logs is the one that appears nowhere in the documentation. Pick one — "default service" reads better and matches `$` — and change the message.
