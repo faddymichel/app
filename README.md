@@ -328,6 +328,8 @@ The main service is reached two ways, and it is not handed the same arguments in
 - **asked for by name** — `app .$ ()`, `app .$ ( undefined )` or `app .$ ( '' )` — it receives only the arguments that follow the name, exactly like any other service;
 - **caught as the fallback**, because the requested name is missing, it receives the whole original argument list, the unknown name first, so it can route on it.
 
+It is told which of the two happened: its [context](#the-service-context) carries `fallback`, `true` only when it catches a request for a missing name, so it never has to guess whether its first argument is a name it was asked to catch or a plain argument it was handed.
+
 Names are never trimmed nor normalised: a blank name such as `'   '` is a name like any other, it is simply never found, so it reaches the main service through the fallback and arrives as its first argument.
 
 ```js
@@ -339,7 +341,7 @@ const app = new App ( {
 
 	manifest: {
 
-		$ ( context, ... argv ) { return argv },
+		$ ( { fallback }, ... argv ) { return { fallback, argv } },
 
 		$ping: () => 'pong'
 
@@ -348,10 +350,10 @@ const app = new App ( {
 } );
 
 console .log ( 'ping service:', app .$ ( 'ping' ) );                                      // 'pong'
-console .log ( 'main service asked for by name:', app .$ ( '', 1, 2 ) );                  // [ 1, 2 ]
-console .log ( 'main service without a name:', app .$ () );                               // []
-console .log ( 'main service caught as the fallback:', app .$ ( 'pong', 1 ) );            // [ 'pong', 1 ]
-console .log ( 'a blank name is a name, never found:', app .$ ( '   ' ) );                // [ '   ' ]
+console .log ( 'main service asked for by name:', app .$ ( '', 1, 2 ) );                  // { fallback: false, argv: [ 1, 2 ] }
+console .log ( 'main service without a name:', app .$ () );                               // { fallback: false, argv: [] }
+console .log ( 'main service caught as the fallback:', app .$ ( 'pong', 1 ) );            // { fallback: true, argv: [ 'pong', 1 ] }
+console .log ( 'a blank name is a name, never found:', app .$ ( '   ' ) );                // { fallback: true, argv: [ '   ' ] }
 ```
 
 Without a main service, the engine throws, with a message that tells a missing named service from a missing main one.
@@ -372,7 +374,7 @@ try { app .$ () } catch ( { message } ) { console .log ( 'error message for a mi
 
 The main service may itself be a **nested manifest**, which turns the fallback into routing: the whole original argument list is handed to the inner app, so the name that was not found becomes the name of a service inside it, and the arguments that followed it follow it still. Asked for by name, the same manifest is simply walked into, so `app .$ ( '', 'list', 1 )` reaches the `list` service of the inner manifest, and `app .$ ()` asks that inner manifest for *its* own main service.
 
-Such a manifest is a nameless branch: it adds no segment to the path, so services inside it report the path of the parent, and the subapp wrapping it takes the name of the app holding it.
+Such a manifest is a nameless branch: it adds no segment to the path, so services inside it report the path of the parent, and the subapp wrapping it takes the name of the app holding it. Resolution starts over inside it, so `fallback` is computed afresh there: a main service of the inner manifest is told it caught the name, whichever way the inner manifest itself was reached.
 
 ```js
 import App from '@faddymichel/app';
@@ -411,6 +413,8 @@ Every function service receives a frozen context object as its first argument.
   - : An engine bound to the manifest the service lives in, so sibling services are reached by their bare name. Its `name` is the current path, the app name at the root and `app/server` inside `server`, which makes stack traces readable.
 - `context.path`
   - : An array copy of the names walked to reach this service, starting with the app name, so `[ 'app' ]` at the root. Mutating it has no effect on the engine.
+- `context.fallback`
+  - : A boolean telling how the service was reached. It is `true` only for a main service catching a request for a name the manifest does not hold, in which case the first argument after the context is that name, and `false` everywhere else, including for a main service asked for by its own empty name.
 
 ```js
 import App from '@faddymichel/app';
@@ -517,6 +521,7 @@ try { app .$ ( 'todo', 'drop', 0 ) } catch ( { message } ) { console .log ( 'err
 - A missing name is read as the empty name, so `app .$ ()`, `app .$ ( undefined )` and `app .$ ( '' )` are the very same request.
 - A missing name is routed to the main service with the value the engine already read, so a manifest is walked once per request and a `$` defined as a getter is read exactly once.
 - Asked for by name, the main service receives only the arguments that follow the name; caught as the fallback, it receives the whole argument list, the unknown name first.
+- A function service is told how it was reached: `context .fallback` is `true` only for a main service catching a request for a missing name, so a router tells a name it caught from a first argument it was handed instead of guessing.
 - Names are never trimmed nor normalised: a blank name such as `'   '` is simply a name that is not found, so it reaches the main service as a fallback instead of being read as the empty name.
 - A main service that is a nested manifest routes the whole argument list into it, so an unknown name becomes the name of a service inside it; such a nameless branch adds no segment to the path.
 - Error messages locate the app by its path, rooted at the app name: `app` at the root and `app/math` one level in.
