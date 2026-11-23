@@ -17,10 +17,6 @@ That said, it is a *convention*, not an abstraction: it buys very little over ca
 
 ## Problems worth fixing
 
-### 4. The main service has two calling conventions
-
-Asked for by name it receives the arguments after the name; caught as a fallback it receives the whole list, unknown name first. It is documented three times, which is itself a signal: a rule needing that much prose is a rule that will be misread. Worse, the service cannot tell the two cases apart from the inside — `$ ( ctx, 'list', 1 )` is ambiguous between a fallback on `'list'` and an explicit `$ ( '', 'list', 1 )`. If routing is the intended headline use, put the answer in the context (`context .fallback`, or `context .requested`) instead of making the shape of the argument list carry it implicitly.
-
 ### 5. The default app name contains the path separator
 
 `'@faddymichel/app'` is the default name, `/` is the path separator, so an unnamed app reports `@faddymichel/app/inner` — a three-segment path for a one-level tree, and `context .path` reads `[ '@faddymichel/app', 'inner' ]`, which no one will enjoy logging. Default to `'app'`, or escape separators when joining.

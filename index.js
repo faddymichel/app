@@ -121,13 +121,15 @@ return resolved;
 // Service whose value is undefined or null is treated as missing
 // in this case the main service is provided with full argv to be fully free on how to operate this call
 // it is dispatched with the value just read, so a single request never walks the manifest twice
+// and it is told, through `context .fallback`, that it was reached this way,
+// so it never has to guess whether the first argument is a name it was asked to catch
 
 if ( name !== '' ) {
 
 const main = manifest .$;
 
 if ( main !== undefined && main !== null )
-return this .#resolve ( path, '', main, argv );
+return this .#resolve ( path, '', main, argv, true );
 
 };
 
@@ -140,8 +142,10 @@ throw new ReferenceError ( `App at ${ path .value } provides no service named "$
 
 // `#resolve` dispatches a service value that the processor already holds
 // and answers `#missing` when there is nothing to dispatch, so the caller alone decides what a miss means
+// `fallback` says whether this dispatch catches a request for a service that was missing,
+// and it is handed as is to a function service in its context
 
-#resolve ( path, name, service, rest ) {
+#resolve ( path, name, service, rest, fallback = false ) {
 
 const manifest = this .#manifest;
 
@@ -169,7 +173,12 @@ this .#engine .bind ( this, App .#path ( path ) ),
 'name', { value: path .value }
 
 ),
-path: [ ... path ]
+path: [ ... path ],
+
+// true only for a main service catching a request for a service that was missing,
+// in which case the first argument is the name that was asked for
+
+fallback
 
 } ), ... rest );
 
