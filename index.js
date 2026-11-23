@@ -173,10 +173,8 @@ path: [ ... path ]
 
 } );
 
-// a class must be constructed while a plain function must be called
-
-if ( Object .getOwnPropertyDescriptor ( service, 'prototype' ) ?.writable === false )
-return new service ( context, ... rest );
+// a function service is always called, never constructed
+// a class handed over as a service throws, as any class does when called without `new`
 
 return service .call ( manifest, context, ... rest );
 

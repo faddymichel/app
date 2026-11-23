@@ -4,7 +4,7 @@
 
 About 150 lines of engine, a dependency-free ESM package, a README that is better written than most libraries ten times its size, and a test file that actually tests the hard parts. The core idea — a manifest is any object, a service is a `$…` property, and one variadic callable walks the tree — is coherent and pleasant to use.
 
-That said, it is a *convention*, not an abstraction: it buys very little over calling functions directly, and it pays for that with stringly-typed calls, a runtime heuristic for classes, and a subclass contract that can silently break. Below is what I would fix before telling anyone this is `1.0.0`.
+That said, it is a *convention*, not an abstraction: it buys very little over calling functions directly, and it pays for that with stringly-typed calls and a subclass contract that can silently break. Below is what I would fix before telling anyone this is `1.0.0`.
 
 ## What genuinely works
 
@@ -19,14 +19,16 @@ That said, it is a *convention*, not an abstraction: it buys very little over ca
 
 
 
-### 2. Class detection is a heuristic with a sharp edge
+### 2. Class services are gone
 
-`Object .getOwnPropertyDescriptor ( service, 'prototype' ) ?.writable === false` is the usual trick, and it is wrong in both directions:
+Class detection was a heuristic with a sharp edge, so support for class services has been removed: a function service is always called, never constructed.
 
-- `Object .freeze ( someplainfunction )` makes `prototype` non-writable, so a frozen plain function is suddenly `new`-ed;
-- any class downlevelled to ES5 is a plain function, so it is called and `this` is `undefined` in strict mode.
+The old rule was `Object .getOwnPropertyDescriptor ( service, 'prototype' ) ?.writable === false`, the usual trick, and it was wrong in both directions:
 
-Neither is exotic — freezing exported functions is common, and bundlers still target ES5 in places. The README mentions the rule but not the trap. Document both failure modes, and consider offering an explicit escape hatch (a marker symbol on the service, or a `$name` wrapper that calls `new` itself) rather than leaving the only recourse as "do not freeze your functions".
+- `Object .freeze ( someplainfunction )` makes `prototype` non-writable, so a frozen plain function was suddenly `new`-ed;
+- any class downlevelled to ES5 is a plain function, so it was called and `this` was `undefined` in strict mode.
+
+Neither is exotic — freezing exported functions is common, and bundlers still target ES5 in places. Now there is a single rule to document: a function service is called. A class handed over as a service throws exactly as any class does when called without `new`, and the explicit escape hatch is a plain `$name` wrapper that calls `new` itself.
 
 ### 3. Terminology drift: "default" versus "main"
 
@@ -42,7 +44,7 @@ Asked for by name it receives the arguments after the name; caught as a fallback
 
 ### 6. Allocation on every single service call
 
-Each function or class service costs: a `Path`, an `Array` copy of it, a `bind`, a `defineProperty` on the resulting function, and a `Object .freeze`. `defineProperty` on a fresh function per call is not cheap, and most services never touch `context .$`. Making `$` and `path` lazy accessors on the frozen context, or memoising the bound engine per app-and-path, would remove nearly all of it without changing the API. For a library whose whole point is being tiny and in the hot path of every call, this deserves a benchmark in the repo.
+Each function service costs: a `Path`, an `Array` copy of it, a `bind`, a `defineProperty` on the resulting function, and a `Object .freeze`. `defineProperty` on a fresh function per call is not cheap, and most services never touch `context .$`. Making `$` and `path` lazy accessors on the frozen context, or memoising the bound engine per app-and-path, would remove nearly all of it without changing the API. For a library whose whole point is being tiny and in the hot path of every call, this deserves a benchmark in the repo.
 
 ## Smaller things
 
