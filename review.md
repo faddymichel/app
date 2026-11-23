@@ -17,37 +17,15 @@ That said, it is a *convention*, not an abstraction: it buys very little over ca
 
 ## Problems worth fixing
 
-### 1. The cache belongs to the root, and the root claims its own manifest
-
-The `cache` option is gone, replaced by `root`. An app built without one starts a tree: it is its own root, it creates the `WeakMap`, and it registers itself in it on the spot. An app built with one must prove it is an `App`, borrows that app's cache, and is written into it by the parent engine alone, once `#verify` has confirmed it wraps the manifest it was spawned for.
-
-That settles what the lazy cache could not:
-
-- **No eviction.** The only eager write goes into a map created one line above it, so there is nobody left to evict. Two apps built on the same manifest get two trees and two caches, and "one app per manifest **per cache**" holds on both paths instead of only the lazy one.
-- **Cycles close on the root.** `a → b → a` finds `a` in the cache from the very first call and loops back to the app the user built, instead of spawning a twin of it and looping over the pair forever. The README and the cycle test can now state the plain rule rather than an exception to it.
-- **The tree can talk about itself.** `#root` is a real field, so rootness is `this === this .#root` and a `get root ()` is one line away — the side benefit a `#parent` field was wanted for, without the field or a stamping method.
-
-Issue 3 is closed in full now. The thing a subclass must forward is an `App`, and the constructor rejects anything else, so a dropped `root` can no longer smuggle in a foreign or malformed cache — it can only start a second tree in silence. That last silence is gone too: a `spawn` returning a root app used to pass both guards and be cached, leaving the duplicate state to surface much later, and a third located `TypeError` now compares the root of the spawned app against `this .#root` and refuses it — a comparison on a value the engine already holds.
-
-So three things are checked before a subapp is adopted, all located by the path: it is an `App`, it wraps the manifest it was spawned for, and it is rooted in this tree. Anything else leaves the cache untouched.
-
-Two things to pin while the shape is fresh: that a freshly built app is already an entry of its own cache, and that a subapp is written into the cache only after those guards, so a rejected `spawn` leaves the tree untouched. And wherever the cache is described, state the rule in one line: a root owns its manifest, every other app in the tree is spawned, verified and owned by its parent.
-
-**Done.** `test.js` follows the `root` shape now. The two tests that handed a `cache` option to the constructor are gone: one rejects a `root` that is not an `App`, another pins that a fresh app is already an entry of the cache it owns — a self-referencing manifest resolves back to the app the user built without spawning anything. The cycle test states the plain rule at last: `a → b → a` spawns a single app and loops back on the root. Two apps built on the same manifest are shown to start two trees with two caches and to evict nothing from one another, `root` is read on the app that started a tree and on every app spawned under it, and the adoption test reads the other way round now — an app rooted in another tree is refused by the third located `TypeError`, exactly like an app that drops its `root` on the way. A last test spawns badly once and well after, pinning that a rejected `spawn` leaves the cache untouched.
-
-### 2. `spawn` defaults to `new App`, not to the subclass
+### 1. `spawn` defaults to the subclass — fixed
 
 ```js
-spawn ( options ) { return new App ( options ) };
+spawn ( options ) { return new this .constructor ( options ) };
 ```
 
-A subclass whose constructor has the *same* signature — the common case — must still override `spawn`, and forgetting to do so fails silently: subapps degrade to plain `App`, and nothing in the engine notices. `new this .constructor ( options )` would make the common case free and is already protected by the two guards that follow. Keep the override point for constructors with other signatures.
+A subclass whose constructor has the *same* signature — the common case — no longer has to override `spawn`, so subapps can no longer degrade silently to plain `App` because an override was forgotten. The two guards that follow still catch a constructor with another signature, and the override point stays there for exactly those.
 
-### 3. The cache contract depends on subclass goodwill
-
-"A subclass constructor must forward the `cache` option to `super`, otherwise its subapps form a tree of their own" is a correctness requirement enforced by prose only. A dropped `cache` produces no error, just duplicate apps and duplicate state, discovered much later. Since the engine already validates the *manifest* of the returned app, validating the cache is one line away: compare it, and throw the same kind of located `TypeError` when a freshly spawned app did not inherit the tree. Apps handed back by an override (the documented adoption case) can be exempted by checking whether they were already in some cache.
-
-### 4. Class detection is a heuristic with a sharp edge
+### 2. Class detection is a heuristic with a sharp edge
 
 `Object .getOwnPropertyDescriptor ( service, 'prototype' ) ?.writable === false` is the usual trick, and it is wrong in both directions:
 
@@ -56,19 +34,19 @@ A subclass whose constructor has the *same* signature — the common case — mu
 
 Neither is exotic — freezing exported functions is common, and bundlers still target ES5 in places. The README mentions the rule but not the trap. Document both failure modes, and consider offering an explicit escape hatch (a marker symbol on the service, or a `$name` wrapper that calls `new` itself) rather than leaving the only recourse as "do not freeze your functions".
 
-### 5. Terminology drift: "default" versus "main"
+### 3. Terminology drift: "default" versus "main"
 
 The docs and the tests say **default service**. The errors say `provides no main service`. One request, two names, and the one users see in production logs is the one that appears nowhere in the documentation. Pick one — "default service" reads better and matches `$` — and change the message.
 
-### 6. The default service has two calling conventions
+### 4. The default service has two calling conventions
 
 Asked for by name it receives the arguments after the name; caught as a fallback it receives the whole list, unknown name first. It is documented three times, which is itself a signal: a rule needing that much prose is a rule that will be misread. Worse, the service cannot tell the two cases apart from the inside — `$ ( ctx, 'list', 1 )` is ambiguous between a fallback on `'list'` and an explicit `$ ( '', 'list', 1 )`. If routing is the intended headline use, put the answer in the context (`context .fallback`, or `context .requested`) instead of making the shape of the argument list carry it implicitly.
 
-### 7. The default app name contains the path separator
+### 5. The default app name contains the path separator
 
 `'@faddymichel/app'` is the default name, `/` is the path separator, so an unnamed app reports `@faddymichel/app/inner` — a three-segment path for a one-level tree, and `context .path` reads `[ '@faddymichel/app', 'inner' ]`, which no one will enjoy logging. Default to `'app'`, or escape separators when joining.
 
-### 8. Allocation on every single service call
+### 6. Allocation on every single service call
 
 Each function or class service costs: a `Path`, an `Array` copy of it, a `bind`, a `defineProperty` on the resulting function, and a `Object .freeze`. `defineProperty` on a fresh function per call is not cheap, and most services never touch `context .$`. Making `$` and `path` lazy accessors on the frozen context, or memoising the bound engine per app-and-path, would remove nearly all of it without changing the API. For a library whose whole point is being tiny and in the hot path of every call, this deserves a benchmark in the repo.
 
@@ -86,7 +64,7 @@ Each function or class service costs: a `Path`, an `Array` copy of it, a `bind`,
 
 ## Untested paths I would add
 
-- a subclass that forgets to override `spawn`, and one that forgets to forward `cache`;
+- a subclass that forgets to forward `cache`;
 - a frozen plain function service, and a generator function service;
 - a getter-defined *named* service (the read-once guarantee is tested only for `$`);
 - two apps constructed on the same manifest with the same cache (issue 1);

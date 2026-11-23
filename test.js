@@ -865,6 +865,36 @@ assert .ok ( create ( {} ) .spawn ( { manifest: {} } ) instanceof App );
 
 } );
 
+test ( 'spawn defaults to the class of the app spawning it', () => {
+
+const built = [];
+
+// a subclass keeping the constructor signature of App overrides nothing
+
+class Sub extends App {
+
+constructor ( options ) { super ( options ); built .push ( this ) };
+
+};
+
+const app = new Sub ( {
+
+name: 'app',
+manifest: { $inner: { $deep: { $ping: () => 'pong' } } }
+
+} );
+
+assert .ok ( app .spawn ( { manifest: {} } ) instanceof Sub );
+
+built .length = 0;
+
+assert .equal ( app .$ ( 'inner', 'deep', 'ping' ), 'pong' );
+assert .equal ( built .length, 2 );
+assert .ok ( built .every ( subapp => subapp instanceof Sub ) );
+assert .deepEqual ( built .map ( subapp => subapp .root ), [ app, app ] );
+
+} );
+
 test ( 'spawn is overridable for subclasses', () => {
 
 class LoggedApp extends App {

@@ -236,9 +236,11 @@ return App .#missing;
 
 };
 
-// classes that extends `App` should override `App .prototype .spawn ( options )` so that new subapps can be constructed using `App` subclasse constructor with the desired function signature
+// `spawn` builds a subapp with the very class of the app spawning it,
+// so a subclass whose constructor keeps the `{ name, manifest, root }` signature inherits its whole tree for free
+// classes that extends `App` with another constructor signature should override `App .prototype .spawn ( options )` so that new subapps can be constructed with what that constructor needs
 
-spawn ( options ) { return new App ( options ) };
+spawn ( options ) { return new this .constructor ( options ) };
 
 // `#verify` answers whether this app wraps the given manifest, so the engine can check a spawned app without the manifest ever leaving the app
 
