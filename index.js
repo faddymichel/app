@@ -6,13 +6,17 @@ export default class App {
 
 #manifest;
 #engine;
+#root;
 #cache;
 
 // the constructor builds the app around its manifest
 // `name` is the label given to the engine function and is used as the root of every service path
 // `manifest` is validated here because every later lookup assumes it is an object
 
-constructor ( { name = '@faddymichel/app', manifest, cache = new WeakMap } ) {
+// `root` is the app at the root of the tree this app joins
+// it is left out by the app that starts a tree, and that app becomes its own root
+
+constructor ( { name = '@faddymichel/app', manifest, root } ) {
 
 // the App constructor takes a manifest: a non-null, non-function object of any class
 // a manifest holds the services provided by this app, whether owned or inherited
@@ -23,16 +27,33 @@ throw new TypeError ( 'name must be a non-empty string' );
 if ( manifest === null || typeof manifest !== 'object' )
 throw new TypeError ( 'manifest must be a non-function object of any class' );
 
-if ( ! ( cache instanceof WeakMap ) )
-throw new TypeError ( "cache must be a WeakMap mapping manifests to apps" );
-
 this .#manifest = manifest;
 this .#engine = Object .defineProperty ( this .#processor .bind ( this ), 'name', { value: name } );
-this .#cache = cache;
 
-// the app registers itself so that any branch reaching this manifest resolves back to this very app
+if ( root === undefined ) {
+
+// an app given no root starts a tree: it is its own root and owns the cache its whole tree shares
+// it registers itself so that any branch reaching this manifest resolves back to this very app
+
+this .#root = this;
+this .#cache = new WeakMap;
 
 this .#cache .set ( manifest, this );
+
+}
+
+else {
+
+if ( ! ( root instanceof App ) )
+throw new TypeError ( 'root must be an App' );
+
+// an app given a root joins that tree and borrows its cache
+// it is registered by the engine that spawned it, once that engine verified it
+
+this .#root = root;
+this .#cache = root .#cache;
+
+};
 
 };
 
@@ -175,7 +196,7 @@ let subapp = this .#cache .get ( service );
 
 if ( ! subapp ) {
 
-subapp = this .spawn ( { name: named ? name : this .#engine .name, manifest: service, cache: this .#cache } );
+subapp = this .spawn ( { name: named ? name : this .#engine .name, manifest: service, root: this .#root } );
 
 // both guards are located by the path, so a rejected subapp says which request produced it
 
