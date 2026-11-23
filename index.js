@@ -12,7 +12,13 @@ export default class App {
 // `name` is the label given to the engine function and is used as the root of every service path
 // `manifest` is validated here because every later lookup assumes it is an object
 
-constructor ( { name = '@faddymichel/app', manifest, cache = new WeakMap } ) {
+constructor ( options ) {
+
+// options is read as a whole, so the private spawn mark can be looked up on it
+// a mark only `App .prototype .spawn` can set, so a manifest is cached only when the app comes from the engine
+
+const { name = '@faddymichel/app', manifest, cache = new WeakMap } = options;
+const spawned = options [ App .#spawned ];
 
 // the App constructor takes a manifest: a non-null, non-function object of any class
 // a manifest holds the services provided by this app, whether owned or inherited
@@ -30,8 +36,7 @@ this .#manifest = manifest;
 this .#engine = Object .defineProperty ( this .#processor .bind ( this ), 'name', { value: name } );
 this .#cache = cache;
 
-// the app registers itself so that any branch reaching this manifest resolves back to this very app
-
+if ( spawned )
 this .#cache .set ( manifest, this );
 
 };
@@ -206,7 +211,9 @@ return App .#missing;
 
 // classes that extends `App` should override `App .prototype .spawn ( options )` so that new subapps can be constructed using `App` subclasse constructor with the desired function signature
 
-spawn ( options ) { return new App ( options ) };
+static #spawned = Symbol ( 'spawned' );
+
+spawn ( options ) { return new App ( Object .assign ( options, { [ App .#spawned ]: true } ) ) };
 
 // `#verify` answers whether this app wraps the given manifest, so the engine can check a spawned app without the manifest ever leaving the app
 
