@@ -33,6 +33,8 @@ So three things are checked before a subapp is adopted, all located by the path:
 
 Two things to pin while the shape is fresh: that a freshly built app is already an entry of its own cache, and that a subapp is written into the cache only after those guards, so a rejected `spawn` leaves the tree untouched. And wherever the cache is described, state the rule in one line: a root owns its manifest, every other app in the tree is spawned, verified and owned by its parent.
 
+**Done.** `test.js` follows the `root` shape now. The two tests that handed a `cache` option to the constructor are gone: one rejects a `root` that is not an `App`, another pins that a fresh app is already an entry of the cache it owns — a self-referencing manifest resolves back to the app the user built without spawning anything. The cycle test states the plain rule at last: `a → b → a` spawns a single app and loops back on the root. Two apps built on the same manifest are shown to start two trees with two caches and to evict nothing from one another, `root` is read on the app that started a tree and on every app spawned under it, and the adoption test reads the other way round now — an app rooted in another tree is refused by the third located `TypeError`, exactly like an app that drops its `root` on the way. A last test spawns badly once and well after, pinning that a rejected `spawn` leaves the cache untouched.
+
 ### 2. `spawn` defaults to `new App`, not to the subclass
 
 ```js

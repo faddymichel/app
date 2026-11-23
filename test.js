@@ -372,7 +372,7 @@ assert .throws (
 
 } );
 
-test ( 'a cycle resolves back to the very same apps', () => {
+test ( 'a cycle resolves back to the very app that was built', () => {
 
 let spawns = 0;
 
@@ -391,66 +391,115 @@ const app = new Counted ( { name: 'app', manifest: a } );
 
 assert .equal ( app .$ ( 'b', 'a', 'b', 'a', 'ping' ), 'pong' );
 
-// the cache is filled lazily, so the app built on `a` is not an entry of it:
-// the walk spawns one app for `b` and one for `a`, then loops over those two forever
+// the root owns its own manifest in the cache it created,
+// so the walk spawns one app for `b` alone and loops back on the app the user built
 
-assert .equal ( spawns, 2 );
+assert .equal ( spawns, 1 );
 assert .equal ( app .$ ( 'b', 'a', 'b', 'a', 'ping' ), 'pong' );
-assert .equal ( spawns, 2 );
+assert .equal ( spawns, 1 );
 
 } );
 
-// the cache
+// the tree and its cache
 
-test ( 'constructor rejects a cache that is not a WeakMap', () => {
+test ( 'constructor rejects a root that is not an App', () => {
 
-assert .throws ( () => new App ( { manifest: {}, cache: null } ), TypeError );
-assert .throws ( () => new App ( { manifest: {}, cache: new Map } ), TypeError );
-assert .throws ( () => new App ( { manifest: {}, cache: {} } ), TypeError );
-assert .throws ( () => new App ( { manifest: {}, cache: WeakMap } ), TypeError );
+assert .throws (
+
+() => new App ( { manifest: {}, root: null } ),
+{ name: 'TypeError', message: 'root must be an App' }
+
+);
+
+assert .throws ( () => new App ( { manifest: {}, root: {} } ), TypeError );
+assert .throws ( () => new App ( { manifest: {}, root: new WeakMap } ), TypeError );
+assert .throws ( () => new App ( { manifest: {}, root: App } ), TypeError );
 
 } );
 
-test ( 'an app never registers itself in the cache', () => {
+test ( 'an app given no root starts a tree and owns its manifest in it', () => {
+
+let spawns = 0;
+
+class Counted extends App {
+
+spawn ( options ) { spawns ++; return new Counted ( options ) };
+
+};
 
 const manifest = { $ping: () => 'pong' };
-const cache = new WeakMap;
 
-const app = new App ( { name: 'app', manifest, cache } );
+manifest .$self = manifest;
 
-// a manifest enters the cache only when it is reached as a nested one
+const app = new Counted ( { name: 'app', manifest } );
 
-assert .equal ( cache .get ( manifest ), undefined );
+// the app registered itself on construction, so reaching its own manifest spawns nothing
 
-// so two apps may be built on the same manifest and the same cache without either evicting the other
-
-const other = new App ( { name: 'other', manifest, cache } );
-
-assert .equal ( app .$ ( 'ping' ), 'pong' );
-assert .equal ( other .$ ( 'ping' ), 'pong' );
-assert .equal ( cache .get ( manifest ), undefined );
+assert .equal ( app .$ ( 'self', 'self', 'ping' ), 'pong' );
+assert .equal ( spawns, 0 );
+assert .equal ( app .root, app );
 
 } );
 
-test ( 'apps built on one cache share their subapps', () => {
+test ( 'two apps built on one manifest start two trees', () => {
+
+let spawns = 0;
+
+class Counted extends App {
+
+spawn ( options ) { spawns ++; return new Counted ( options ) };
+
+};
 
 const inner = { $ping: () => 'pong' };
-const cache = new WeakMap;
+const manifest = { $inner: inner };
 
-const a = new App ( { name: 'a', manifest: { $inner: inner }, cache } );
-const b = new App ( { name: 'b', manifest: { $inner: inner }, cache } );
+const a = new Counted ( { name: 'a', manifest } );
+const b = new Counted ( { name: 'b', manifest } );
+
+// each app created a cache of its own, so neither evicted the other
 
 assert .equal ( a .$ ( 'inner', 'ping' ), 'pong' );
-
-const subapp = cache .get ( inner );
-
-assert .ok ( subapp instanceof App );
 assert .equal ( b .$ ( 'inner', 'ping' ), 'pong' );
-assert .equal ( cache .get ( inner ), subapp );
+
+assert .equal ( spawns, 2 );
+assert .equal ( a .root, a );
+assert .equal ( b .root, b );
 
 } );
 
-test ( 'spawn receives the cache of the tree', () => {
+test ( 'every app of a tree answers the app that started it', () => {
+
+const spawned = [];
+
+class Named extends App {
+
+spawn ( options ) {
+
+const subapp = new Named ( options );
+
+spawned .push ( subapp );
+
+return subapp;
+
+};
+
+};
+
+const app = new Named ( {
+
+name: 'app',
+manifest: { $inner: { $deep: { $ping: () => 'pong' } } }
+
+} );
+
+assert .equal ( app .root, app );
+assert .equal ( app .$ ( 'inner', 'deep', 'ping' ), 'pong' );
+assert .deepEqual ( spawned .map ( subapp => subapp .root ), [ app, app ] );
+
+} );
+
+test ( 'spawn receives the root of the tree', () => {
 
 const received = [];
 
@@ -469,30 +518,19 @@ manifest: { $inner: { $deep: { $ping: () => 'pong' } } }
 
 assert .equal ( app .$ ( 'inner', 'deep', 'ping' ), 'pong' );
 assert .equal ( received .length, 2 );
-assert .ok ( received [ 0 ] .cache instanceof WeakMap );
-assert .equal ( received [ 0 ] .cache, received [ 1 ] .cache );
+assert .equal ( received [ 0 ] .root, app );
+assert .equal ( received [ 1 ] .root, app );
 
 } );
 
-test ( 'an app handed back by a spawn override keeps its own cache', () => {
-
-let spawns = 0;
+test ( 'an app rooted in another tree cannot be adopted', () => {
 
 const inner = { $ping: () => 'pong' };
 const library = { $inner: inner };
 
-class Counted extends App {
+const shared = new App ( { name: 'shared', manifest: library } );
 
-spawn ( options ) { spawns ++; return new Counted ( options ) };
-
-};
-
-const shared = new Counted ( { name: 'shared', manifest: library } );
-
-assert .equal ( shared .$ ( 'inner', 'ping' ), 'pong' );
-assert .equal ( spawns, 1 );
-
-class Host extends Counted {
+class Host extends App {
 
 spawn ( options ) { return options .manifest === library ? shared : super .spawn ( options ) };
 
@@ -500,13 +538,16 @@ spawn ( options ) { return options .manifest === library ? shared : super .spawn
 
 const host = new Host ( { name: 'host', manifest: { $library: library } } );
 
-assert .equal ( host .$ ( 'library', 'inner', 'ping' ), 'pong' );
+assert .throws (
 
-// the adopted app still resolves `inner` in the cache it was built with
+() => host .$ ( 'library', 'inner', 'ping' ),
+{ name: 'TypeError', message: "Couldn't process request at host/library: spawn must return an App rooted in the tree it was spawned for" }
 
-assert .equal ( spawns, 1 );
+);
+
+// the refused app keeps working in the tree it started
+
 assert .equal ( shared .$ ( 'inner', 'ping' ), 'pong' );
-assert .equal ( spawns, 1 );
 
 } );
 
@@ -830,9 +871,9 @@ class LoggedApp extends App {
 
 #logger;
 
-constructor ( { name, manifest, cache, logger } ) {
+constructor ( { name, manifest, root, logger } ) {
 
-super ( { name, manifest, cache } );
+super ( { name, manifest, root } );
 
 this .#logger = logger;
 
@@ -902,7 +943,7 @@ const other = { $ping: () => 'other' };
 
 class Wrong extends App {
 
-spawn ( { name, cache } ) { return new App ( { name, manifest: other, cache } ) };
+spawn ( { name, root } ) { return new App ( { name, manifest: other, root } ) };
 
 };
 
@@ -917,11 +958,33 @@ assert .throws (
 
 } );
 
-test ( 'an app wrapping another manifest is neither cached nor rewritten', () => {
+test ( 'spawn must return an App rooted in the tree it was spawned for', () => {
+
+const inner = { $ping: () => 'pong' };
+
+// a subclass that drops the root starts a tree of its own, with a cache of its own
+
+class Rootless extends App {
+
+spawn ( { name, manifest } ) { return new App ( { name, manifest } ) };
+
+};
+
+const app = new Rootless ( { name: 'app', manifest: { $inner: inner } } );
+
+assert .throws (
+
+() => app .$ ( 'inner', 'ping' ),
+{ name: 'TypeError', message: "Couldn't process request at app/inner: spawn must return an App rooted in the tree it was spawned for" }
+
+);
+
+} );
+
+test ( 'an app wrapping another manifest is neither adopted nor rewritten', () => {
 
 const inner = { $ping: () => 'pong' };
 const other = { $ping: () => 'other' };
-const cache = new WeakMap;
 
 const stranger = new App ( { name: 'stranger', manifest: other } );
 
@@ -931,14 +994,38 @@ spawn () { return stranger };
 
 };
 
-const app = new Wrong ( { name: 'app', manifest: { $inner: inner }, cache } );
+const app = new Wrong ( { name: 'app', manifest: { $inner: inner } } );
 
 assert .throws ( () => app .$ ( 'inner', 'ping' ), TypeError );
 
 // the rejected app still wraps the manifest it was built on, and nothing was cached for `inner`
 
 assert .equal ( stranger .$ ( 'ping' ), 'other' );
-assert .equal ( cache .get ( inner ), undefined );
+assert .throws ( () => app .$ ( 'inner', 'ping' ), TypeError );
+
+} );
+
+test ( 'a rejected spawn leaves the tree untouched', () => {
+
+const inner = { $ping: () => 'pong' };
+
+let reject = true;
+
+class Flaky extends App {
+
+spawn ( options ) { return reject ? {} : new Flaky ( options ) };
+
+};
+
+const app = new Flaky ( { name: 'app', manifest: { $inner: inner } } );
+
+assert .throws ( () => app .$ ( 'inner', 'ping' ), TypeError );
+
+// nothing was written for `inner`, so the very next request spawns again and succeeds
+
+reject = false;
+
+assert .equal ( app .$ ( 'inner', 'ping' ), 'pong' );
 
 } );
 
@@ -1003,4 +1090,3 @@ assert .throws (
 );
 
 } );
-
