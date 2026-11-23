@@ -259,6 +259,57 @@ assert .equal ( app .$ ( 'self', 'self', 'ping' ), 'pong' );
 
 } );
 
+test ( 'a nested manifest may have a null prototype', () => {
+
+const inner = Object .create ( null );
+
+inner .$ping = () => 'pong';
+
+const app = create ( { $inner: inner } );
+
+assert .equal ( app .$ ( 'inner', 'ping' ), 'pong' );
+
+// such a manifest holds no main service either, and says so like any other
+
+assert .throws (
+
+() => app .$ ( 'inner', 'nope' ),
+{ name: 'ReferenceError', message: 'App at app/inner provides no service named "nope"' }
+
+);
+
+} );
+
+test ( 'the $ prefix keeps object builtins out of the way', () => {
+
+const app = create ( {
+
+$constructor: () => 'built',
+$toString: () => 'printed',
+$hasOwnProperty: () => 'owned',
+
+$inner: { $constructor: () => 'inner built' }
+
+} );
+
+assert .equal ( app .$ ( 'constructor' ), 'built' );
+assert .equal ( app .$ ( 'toString' ), 'printed' );
+assert .equal ( app .$ ( 'hasOwnProperty' ), 'owned' );
+assert .equal ( app .$ ( 'inner', 'constructor' ), 'inner built' );
+
+// a builtin the manifest does not hold as a service is missing like any other name
+
+assert .throws (
+
+() => app .$ ( 'valueOf' ),
+{ name: 'ReferenceError', message: 'App at app provides no service named "valueOf"' }
+
+);
+
+assert .throws ( () => app .$ ( 'prototype' ), ReferenceError );
+
+} );
+
 test ( 'subapps are cached per manifest object', () => {
 
 let spawns = 0;

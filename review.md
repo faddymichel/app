@@ -154,13 +154,17 @@ Most of what the first review flagged is gone, so this pass is shorter and mostl
 
 ## Test gaps
 
-- An object `$` catching a **missing name** as a fallback, which is now the defined behaviour and has no test at all.
-- `app .$ ( '', 1, 2 )` — arguments forwarded to an explicitly requested default service, versus the fallback form that also receives the name.
-- The path of a service reached through a nested default manifest (`app .$ ( '', 'path' )` should report `[ 'app' ]`, with no empty segment).
-- A grandparent cycle `a → b → a`, to pin the shared cache: the app reached for `a` from `b` must be the root app itself, and nothing new must be spawned.
-- A manifest whose `$` is a getter, to pin how many times it is read — relevant now that the fallback reads it twice.
-- `Object.create ( null )` as a **nested** manifest, and a service named `constructor` or `toString`, to show the `$` prefix keeps lookups safe.
-- A `spawn()` override returning an app with a different manifest, to pin whatever is decided about the third bug.
+Of the seven gaps listed in the previous read, six were closed along the way by the fixes above and are pinned today, each by the test the fix came with. Only the last one was still open, and it is now covered too.
+
+- **An object `$` catching a missing name** is pinned by *a nested default manifest catches missing names as a router*: `app .$ ( 'unknown', 3 )` reaches the default service of the inner manifest with the unknown name as its first argument, while `list` is reached by name and `ping` still resolves on the outer manifest.
+- **`app .$ ( '', 1, 2 )`** is pinned by *a missing name is read as the empty name*, which asserts `[ 1, 2 ]` — only what follows the name — against *the default service catches missing ones with the whole argument list*, where `app .$ ( 'route', 1, 2 )` arrives as `[ 'route', 1, 2 ]`. The two ways in, side by side.
+- **The path of a service reached through a nested default manifest** is pinned by *a nested default manifest keeps the path of its parent*: `app .$ ( '', 'path' )` reports `[ 'app' ]`, with no empty segment, and the subapp is spawned under the name of the app holding it.
+- **The `a → b → a` cycle** is pinned by *a cycle resolves back to the very same apps*: walking `b a b a ping` answers `pong` after exactly one spawn, so `a` reached from `b` is the root app itself, taken from the shared cache.
+- **A `$` defined as a getter** is pinned twice, now that the fallback no longer dispatches twice: *the main service is read once per request* counts a single read for a missing name, for the empty name and for no name at all, and *a default manifest is read once when it catches a missing name* counts a single read when `$` is an object.
+- **A `spawn()` override returning an app built on another manifest** is pinned by *spawn must return an App wrapping the manifest it was given*, for the message, and by *an app wrapping another manifest is neither cached nor rewritten*, for the consequences: the rejected app still answers for its own manifest and nothing entered the cache.
+- **A null prototype nested manifest, and services named after object builtins**, was the one gap left, and is now two tests. *A nested manifest may have a null prototype* walks into an `Object .create ( null )` held by `$inner`, reaches its `ping`, and checks that a missing name inside it still reports `App at app/inner provides no service named "nope"` — nothing in the engine needs a prototype on a manifest. *The `$` prefix keeps object builtins out of the way* resolves services named `constructor`, `toString` and `hasOwnProperty`, at the root and one level in, and asserts that `valueOf` and `prototype`, which the manifest does not hold as services, are reported missing like any other name instead of answering with something inherited from `Object.prototype`.
+
+Nothing from the list is left open.
 
 ## Packaging
 
