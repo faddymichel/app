@@ -133,6 +133,22 @@ Whatever the resolved service yields, see [Service kinds](#service-kinds).
 - `ReferenceError`
   - : Thrown if the main service is requested — no name, `undefined`, or an empty string — and the manifest has none: `App at app provides no main service`.
 
+### `App.prototype.name`
+
+A read-only getter returning the name the app was built with, the first segment of every path it produces. It is the very name carried by the engine function, exposed so callers, and subclasses, never have to reach into the engine to read it.
+
+A subapp answers the name it was spawned with: the name of the service holding its manifest, or the name of the app holding it for a nameless branch such as the main service.
+
+```js
+import App from '@faddymichel/app';
+
+const app = new App ( { name: 'demo', manifest: { $ping: () => 'pong' } } );
+
+console .log ( 'name of the app:', app .name );                                    // 'demo'
+console .log ( 'is it the name of the engine?', app .name === app .$ .name );      // true
+console .log ( 'default name of an app:', new App ( { manifest: {} } ) .name );    // 'app'
+```
+
 ### `App.prototype.root`
 
 A read-only getter returning the app at the root of the tree this app belongs to. An app that started its own tree answers itself, a subapp answers the app the tree was built from.
@@ -151,7 +167,7 @@ console .log ( 'is an app that started its own tree its own root?', app .root ==
 
 Creates the app wrapping a nested manifest. The engine calls it lazily, the first time a nested manifest is reached, and caches the result so a given manifest object always maps to the same subapp.
 
-A subapp is named after the service holding it: the manifest held by `$inner` of `app` becomes the app named `inner`. That name only shows when the subapp is kept aside and used on its own, since paths are walked from the root: reached through its parent, a service inside it still reports `app/inner`. A nested manifest reached as the main service adds no segment to the path and takes the name of the app holding it, whose path it shares. Since a manifest is spawned once for the whole tree, the name it gets is the one of the branch that reached it first.
+A subapp is named after the service holding it: the manifest held by `$inner` of `app` becomes the app named `inner`, as `subapp .name` tells. That name only shows when the subapp is kept aside and used on its own, since paths are walked from the root: reached through its parent, a service inside it still reports `app/inner`. A nested manifest reached as the main service adds no segment to the path and takes the name of the app holding it, whose path it shares. Since a manifest is spawned once for the whole tree, the name it gets is the one of the branch that reached it first.
 
 The options object also carries the `root` of the tree, so a subapp is built into the tree instead of being retrofitted into it: it borrows the cache of that root rather than starting one of its own. The default implementation builds the subapp with the very class of the app spawning it:
 
@@ -518,6 +534,7 @@ try { app .$ ( 'todo', 'drop', 0 ) } catch ( { message } ) { console .log ( 'err
 - `spawn()` defaults to `new this .constructor ( options )`, so a subclass keeping the `{ name, manifest, root }` signature needs no override; a subclass with another signature must override it and forward `root` to `super`, otherwise its subapps start a tree of their own and the engine refuses them.
 - A subapp is named after the service holding it, `inner` for the manifest held by `$inner` of `app`, while every path stays rooted at the app name; a nameless branch, such as the main service, names its subapp after the app holding it.
 - The name of an app is a non-empty string, or the default one: anything else throws `name must be a non-empty string`.
+- That name is exposed by `app .name`, the very name carried by the engine function, so neither a caller nor a subclass has to reach into `app .$ .name` to read it.
 - A missing name is read as the empty name, so `app .$ ()`, `app .$ ( undefined )` and `app .$ ( '' )` are the very same request.
 - A missing name is routed to the main service with the value the engine already read, so a manifest is walked once per request and a `$` defined as a getter is read exactly once.
 - Asked for by name, the main service receives only the arguments that follow the name; caught as the fallback, it receives the whole argument list, the unknown name first.
