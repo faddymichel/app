@@ -407,12 +407,12 @@ console .log ( 'main service of the main manifest:', app .$ ( 'nope' ) );       
 
 ## The service context
 
-Every function service receives a frozen context object as its first argument.
+Every function service receives a frozen context object as its first argument. Its `$` and `path` are built only when the service reads them, so a service that touches neither — the common case — costs one object and nothing else.
 
 - `context.$`
-  - : An engine bound to the manifest the service lives in, so sibling services are reached by their bare name. Its `name` is the current path, the app name at the root and `app/server` inside `server`, which makes stack traces readable.
+  - : An engine bound to the manifest the service lives in, so sibling services are reached by their bare name. Its `name` is the current path, the app name at the root and `app/server` inside `server`, which makes stack traces readable. It is built on the first read and kept, so every later read answers the very same function, whenever it is read.
 - `context.path`
-  - : An array copy of the names walked to reach this service, starting with the app name, so `[ 'app' ]` at the root. Mutating it has no effect on the engine.
+  - : An array copy of the names walked to reach this service, starting with the app name, so `[ 'app' ]` at the root. A fresh copy is made on every read, so mutating it has no effect on the engine nor on a later read.
 - `context.fallback`
   - : A boolean telling how the service was reached. It is `true` only for a main service catching a request for a name the manifest does not hold, in which case the first argument after the context is that name, and `false` everywhere else, including for a main service asked for by its own empty name.
 
@@ -522,6 +522,7 @@ try { app .$ ( 'todo', 'drop', 0 ) } catch ( { message } ) { console .log ( 'err
 - A missing name is routed to the main service with the value the engine already read, so a manifest is walked once per request and a `$` defined as a getter is read exactly once.
 - Asked for by name, the main service receives only the arguments that follow the name; caught as the fallback, it receives the whole argument list, the unknown name first.
 - A function service is told how it was reached: `context .fallback` is `true` only for a main service catching a request for a missing name, so a router tells a name it caught from a first argument it was handed instead of guessing.
+- The context is frozen, and its `$` and `path` are built only when they are read: `$` on the first read and kept afterwards, `path` copied afresh on every read, so a service reading neither pays for one object alone.
 - Names are never trimmed nor normalised: a blank name such as `'   '` is simply a name that is not found, so it reaches the main service as a fallback instead of being read as the empty name.
 - A main service that is a nested manifest routes the whole argument list into it, so an unknown name becomes the name of a service inside it; such a nameless branch adds no segment to the path.
 - Error messages locate the app by its path, rooted at the app name: `app` at the root and `app/math` one level in.
