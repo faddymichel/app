@@ -43,7 +43,7 @@ Creates an app around a manifest.
 #### Parameters
 
 - `name` <sub>optional</sub>
-  - : The name of the app, a non-empty string. It is given to the engine function and used as the root of every service path. Defaults to `'@faddymichel/app'`.
+  - : The name of the app, a non-empty string. It is given to the engine function and used as the root of every service path. Defaults to `'app'`.
 - `manifest`
   - : An object of any class holding the services of the app. Both own and inherited properties are looked up, so class instances and objects created with `Object.create()` work as manifests.
 - `root` <sub>optional</sub>
