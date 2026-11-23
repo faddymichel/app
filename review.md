@@ -23,6 +23,32 @@ The constructor used to do `this .#cache .set ( manifest, this )` unconditionall
 
 The trade is that a root app is not an entry of its own cache, so a manifest that is both the root one of a tree and a nested one inside it is wrapped twice — once by the app built on it, once by the subapp spawned for it. It shows in a cycle: `a → b → a` spawns an app for `a` instead of looping back to the root, then loops over that pair forever. The behaviour is honest — a lazy cache cannot know about an app it never spawned — and both the README and the cycle test say so now, but it is the kind of thing a reader will trip on, so keep it stated wherever the cache is described.
 
+Three clean ways to do it, from the least invasive to the most explicit.
+
+**a. Let the root claim its manifest, but only if nobody else has.** Keep the constructor out of the cache and register the app on the first call of its engine:
+
+```js
+if ( ! this .#cache .has ( manifest ) )
+this .#cache .set ( manifest, this );
+```
+
+The invariant turns from *last writer wins* into *first writer wins*, so two apps sharing a manifest and a cache still do not evict each other, while a cycle reaching the root loops back to the root instead of spawning a twin of it. The cost is that the order of the first call decides who owns the manifest, and an app that is never called never enters its cache — acceptable, since an app that is never called has no tree.
+
+**b. Mark the app itself, and mark it from the parent side.** Add a `#parent` field, undefined by construction, and stamp it where the subapp is already verified — private methods are class-scoped, so the parent can stamp whatever `spawn` returned:
+
+```js
+#adopt ( parent ) { this .#parent = parent; return this };
+
+// in #resolve, next to #verify
+this .#cache .set ( service, subapp .#adopt ( this ) );
+```
+
+Being spawned becomes a fact asserted by the parent rather than a flag an override could forge or forget. It pays for itself twice: `get parent ()`, `get root ()` and an honest `isRoot` all fall out of the same field, and the engine can finally tell a root it met again from a subapp it made, instead of inferring it from cache membership. Pair it with (a) and the cache rule reads in one line: an app registers itself when it is first called and the manifest is free, every other entry is written by the parent that spawned it.
+
+**c. Make rootness a constructor answer.** Give the constructor an internal brand — a private static symbol read off the options object — that only `#resolve` adds, and let the documented `spawn` override forward the options object untouched. An app built by a user carries no brand and is a root; one built through the engine carries it. It is the most explicit of the three and the easiest to read in a stack trace, but it is also the only one whose correctness depends on an override behaving, which is precisely the class of bug issue 3 is about. So: (a) if the cycle is all that is worth fixing, (b) if the tree should be able to talk about itself, (c) only alongside the cache check suggested in issue 3.
+
+Whichever is picked, state the rule wherever the cache is described: a root app owns its manifest unless that manifest is already owned, and every other app in the tree is spawned and owned by its parent.
+
 ### 2. `spawn` defaults to `new App`, not to the subclass
 
 ```js
