@@ -53,3 +53,7 @@ Good coverage of the interesting parts — cycles, cache counts, the three `spaw
 ## Verdict
 
 Solid, deliberate, well tested, ~150 lines. The invariants it chose to enforce — shared cache per tree, spawn validation, private paths — are the right ones, and the spawn guards in particular show someone who thought about how subclasses fail. Fix the `null` claim, fix example 06, fix the `$`-override inconsistency, add types, and halve the README; then it is a small library I would be comfortable recommending to anyone who actually wants dynamic dispatch by name, and still would not recommend to anyone who does not.
+
+Done — `README2.md`.
+
+Same ground, roughly half the words: the `null` rule stated as the engine actually behaves (missing is a stored *value*, not a return value), a short *Is this for you?* section that admits the trade-off against plain objects, the `this` leak and the `$`-override caveat said out loud instead of being argued around, and *Notes* reduced to a dozen real gotchas instead of a third pass over the document. Nothing else in the repo was touched — the code fixes above are still open.
