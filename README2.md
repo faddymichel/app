@@ -29,22 +29,18 @@ app .$ ( 'greet', 'Faddy' );   // 'Hello Faddy, from demo'
 
 ## `new App ( { name, manifest, root } )`
 
-| option | default | meaning |
-| --- | --- | --- |
-| `name` | `'app'` | non-empty string, first segment of every path, name of the engine function |
-| `manifest` | — | required, object of any class |
-| `root` | itself | the `App` whose tree (and cache) this app joins; left out, the app starts a tree and registers its own manifest |
+- `name` — defaults to `'app'`; non-empty string, first segment of every path, name of the engine function.
+- `manifest` — no default, required; object of any class.
+- `root` — defaults to the app itself; the `App` whose tree (and cache) this app joins. Left out, the app starts a tree and registers its own manifest.
 
 Throws `TypeError`: no options object, `name` not a non-empty string, `manifest` missing/`null`/function/primitive, `root` not an `App`.
 
 ## Instance members
 
-| member | kind | value |
-| --- | --- | --- |
-| `app.$` | getter | the engine; the same function object on every read |
-| `app.name` | getter | the name it was built with, `=== app.$.name` |
-| `app.root` | getter | root of its tree; itself if it started one |
-| `app.spawn ( options )` | method | `new this.constructor ( options )`; override it when the subclass constructor takes more |
+- `app.$` — getter; the engine, the same function object on every read.
+- `app.name` — getter; the name it was built with, `=== app.$.name`.
+- `app.root` — getter; root of its tree, itself if it started one.
+- `app.spawn ( options )` — method; `new this.constructor ( options )`, override it when the subclass constructor takes more.
 
 ## Calling
 
@@ -61,12 +57,12 @@ app .$ ( name, ... args )  // named service with arguments
 
 ## Service kinds
 
-| stored value | behaviour |
-| --- | --- |
-| boolean, number, bigint, string, symbol | returned as is |
-| function | `value .call ( manifest, context, ... args )` — always called, never constructed |
-| object, non-null | nested manifest: a subapp is spawned (once) and the next argument is the inner name |
-| `undefined`, `null` | **missing** → the main service catches it, otherwise it throws |
+What the stored value is, and how it behaves:
+
+- boolean, number, bigint, string, symbol — returned as is.
+- function — `value .call ( manifest, context, ... args )`, always called, never constructed.
+- object, non-null — nested manifest: a subapp is spawned (once) and the next argument is the inner name.
+- `undefined`, `null` — **missing** → the main service catches it, otherwise it throws.
 
 Return values are never inspected: a function service may answer `null` or `undefined` like anything else. Only the *stored* value decides what is missing.
 
@@ -76,10 +72,8 @@ Return values are never inspected: a function service may answer `null` or `unde
 
 ## Main service and fallback
 
-| request | the main service receives | `fallback` |
-| --- | --- | --- |
-| `app.$()`, `app.$(undefined)`, `app.$('')` | the arguments after the name | `false` |
-| `app.$('nope', 1)` with `$nope` missing | the whole argument list, unknown name first | `true` |
+- `app.$()`, `app.$(undefined)`, `app.$('')` — the main service receives the arguments after the name; `fallback` is `false`.
+- `app.$('nope', 1)` with `$nope` missing — the main service receives the whole argument list, unknown name first; `fallback` is `true`.
 
 - The manifest is read once per request: the `$` value read to decide is the one dispatched, so a `$` defined as a getter runs exactly once.
 - A main service that is itself a nested manifest is a router: the whole argument list is routed into it, no segment is added to the path, its subapp takes the name of the app holding it, and `fallback` is computed afresh inside.
@@ -87,11 +81,9 @@ Return values are never inspected: a function service may answer `null` or `unde
 
 ## Context — first argument of every function service, frozen
 
-| member | value |
-| --- | --- |
-| `$` | engine bound to the manifest the service lives in: siblings by bare name. Its `name` is the current path. Built on first read, then kept |
-| `path` | a fresh array copy of the names walked, `[ 'app' ]` at the root; mutating it changes nothing |
-| `fallback` | `true` only for a main service catching a missing name |
+- `$` — engine bound to the manifest the service lives in: siblings by bare name. Its `name` is the current path. Built on first read, then kept.
+- `path` — a fresh array copy of the names walked, `[ 'app' ]` at the root; mutating it changes nothing.
+- `fallback` — `true` only for a main service catching a missing name.
 
 `this` inside a non-arrow function service is the manifest — arrow functions throw that away. `fallback` is an own property while `$` and `path` are prototype getters: destructure the context, do not spread it.
 
@@ -105,17 +97,15 @@ Return values are never inspected: a function service may answer `null` or `unde
 
 ## Errors
 
-| message | type |
-| --- | --- |
-| `name must be a non-empty string` | `TypeError` |
-| `manifest must be a non-function object of any class` | `TypeError` |
-| `root must be an App` | `TypeError` |
-| `Couldn't process request at app: service name must be a string. Provided is of type number` | `TypeError` |
-| `Couldn't process request at app/inner: spawn must return an App` | `TypeError` |
-| `Couldn't process request at app/inner: spawn must return an App wrapping the manifest it was given` | `TypeError` |
-| `Couldn't process request at app/inner: spawn must return an App rooted in the tree it was spawned for` | `TypeError` |
-| `App at app provides no main service` | `ReferenceError` |
-| `App at app/math provides no service named "div"` | `ReferenceError` |
+- `name must be a non-empty string` — `TypeError`.
+- `manifest must be a non-function object of any class` — `TypeError`.
+- `root must be an App` — `TypeError`.
+- `Couldn't process request at app: service name must be a string. Provided is of type number` — `TypeError`.
+- `Couldn't process request at app/inner: spawn must return an App` — `TypeError`.
+- `Couldn't process request at app/inner: spawn must return an App wrapping the manifest it was given` — `TypeError`.
+- `Couldn't process request at app/inner: spawn must return an App rooted in the tree it was spawned for` — `TypeError`.
+- `App at app provides no main service` — `ReferenceError`.
+- `App at app/math provides no service named "div"` — `ReferenceError`.
 
 ## What the engine does not do
 
