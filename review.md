@@ -1,41 +1,48 @@
-# Review of `App`
+# A review of `App`
 
-## What I like
+## The short of it
 
-* **The idea holds.** An app is a function, and every subapp is the same function one level down. Handing `app .$` to a CLI, a server or a test is genuinely free, and there is no second API to learn — the engine *is* the API.
-* **The `$` prefix.** It separates services from data without a registry, keeps `Object .prototype` out of the lookup, and lets a class instance be a manifest with no ceremony.
-* **Privacy by construction.** Manifest, cache and root live in private fields; the only escape hatch is the one you choose to pass around. `#missing` as a private symbol is the right call: no service can ever counterfeit a miss.
-* **The path is unforgeable.** Smuggling the route through `argv [ 0 ]` with a private `Path` subclass is a neat trick, and the test that proves an array is rejected as a name is exactly the right test.
-* **Laziness where it pays.** A service reading only its arguments costs one frozen object. Building `$` and `path` on first read is the correct trade.
-* **Failures are located.** Every message names the path, and `ReferenceError` for a missing service against `TypeError` for a malformed call is a distinction most libraries never bother to make.
-* **The tests.** They read like a specification: cycles, two trees on one manifest, a rejected spawn leaving the cache untouched, a getter counted to prove a single read. Little is left to trust.
+It is a good idea, cleanly executed, and it fits in one screen of real code. The thesis — *an app is a function, so anything that can call a function can host it* — is small enough to hold in the head and strong enough to pay off: the README's CLI, server and browser client are not glue, they are three callers. That is rare for something this size.
 
-## Findings
+What follows is what I like, what I would question, and the nits.
 
-1. **`context .$` bypasses an overridden `$`.** Internal descent calls `subapp .$ ( path, ... rest )`, the public getter, so a subclass hook sees every step down the tree. But `Context` binds `this .#app .#engine` directly, so a sibling call made through `context .$` skips that same hook. The `Logged` example in the README therefore logs some calls and not others. Pick one: either bind the public `$`, or descend through `#engine` and document that `$` is not an interception point.
+## What works
 
-2. **The context keeps a live path.** `Context` stores the very array `#processor` built, and `#resolve` mutates that array with `path .push ( name )`. Today nothing resolves twice in one pass, so the invariant holds — but it is invisible and one refactor away from a context quietly reporting the wrong route. Copying into `Context`, or pushing onto a fresh array in the object branch, would make the guarantee local instead of global.
+**The `$` prefix.** Marking services with a sigil instead of a list or a decorator means privacy comes for free: every non-`$` property is unreachable from outside, and `this` being the manifest is the only door in. No allow-list to keep in sync, no `Object.prototype` names in the way (`constructor`, `toString`, `valueOf` all stay out of the namespace), and class instances work as manifests without ceremony.
 
-3. **`fallback` stops at the branch.** When the main service is a nested manifest, the catch is forwarded as a plain call, so the inner app cannot tell whether it is routing a miss or answering a direct request — it only sees `fallback` if it misses again on its own. That may be deliberate, but it is the one place where the flag's promise ("you never have to guess") does not hold, and the README does not say so.
+**One entry point.** `app.$` is a bound function, so the manifest, the cache and the path machinery cannot leak. The fact that it is *just a function* is the whole value proposition, and the code never betrays it — `const { $ } = app` still works, `cli ( app .$ )` still works.
 
-4. **A subapp is named by whoever reached it first.** The cache is keyed on the manifest alone, so two services sharing one object give one app bearing the first name walked. Call paths stay right because the route is passed in, yet `subapp .name`, and any error raised on a standalone reference to it, reflect a route the caller may never have taken. Worth a line in *Trees*, next to the identity promise.
+**Unforgeable paths.** Smuggling the walked path as a leading argument is the kind of trick that usually becomes a security hole; here `App .#Path` is a private class, so no caller can build one, and the test that proves it (`app .$ ( [ 'forged' ], 'path' )` throws) is exactly the test I would have asked for. Copying on entry and returning a plain array copy from `context .path` closes the mutation side too.
 
-5. **Every object is a branch, including the ones that are not.** `$since: new Date`, `$cache: new Map`, `$ready: promise` all become manifests with no services, and only fail at the next call. Consistency argues for it, surprise argues against it — at minimum the README should warn that a stored promise is a dead branch while a returned one is just a value.
+**The lazy context.** Two getters and one own property. A service that only reads its arguments — the common case — pays for one frozen object and nothing more. Freezing the instance while leaving private fields writable so `#bound` can still be memoised is a neat use of the semantics.
 
-6. **Getter services run on every lookup.** The tests pin "read once per request", which is the right guarantee, but nothing tells a reader that `get $thing ()` is re-evaluated on each call. One sentence under *What a service value means* would prevent someone from putting work behind a getter.
+**The spawn contract.** Three guards (is an `App`, wraps *this* manifest, shares *this* root), each located by the path, and `#verify` so the manifest never leaves the app to be checked. The failure mode being guarded against — a careless override poisoning the `WeakMap` for the life of the tree — is subtle, and it is guarded *before* the write, so a rejected spawn leaves nothing behind. The test for that (`reject = false` and the next call succeeds) shows the author thought about it rather than stumbled onto it.
 
-7. **The only extension seam is `spawn`.** `Context` is private and frozen, so a subclass cannot add a member to it — the natural place for a logger, a request id, or a transaction. Consider a protected hook (a static `Context` reference, or an overridable `context ( path, fallback )`) before someone resorts to wrapping every service by hand.
+**The fallback design.** Giving the catching main service the *full* argv plus `context .fallback` is better than the usual `Proxy`-ish `get(target, name)`: the service never has to guess what it is looking at, and the main service is read once per request rather than walked twice.
+
+## What I would question
+
+**Identity is per manifest, names are per first use.** The cache is keyed on the manifest object, so `{ $a: shared, $b: shared }` resolves to one subapp — right for state, but that app's `name` is whichever branch reached it first. It does not corrupt anything (paths are passed in, so error messages stay correct) and it only shows up if someone holds a subapp and calls it standalone. Still, "the name is cosmetic, the manifest is the identity" deserves a line in the README, because a reader of `app .name` will assume otherwise.
+
+**A primitive main service is a silent catch-all.** `$: 'welcome'` answers *every* unknown name with `'welcome'`, and no error is ever thrown. That follows from the rules, but it is the one combination where a typo disappears instead of surfacing. Worth an explicit sentence, or a worked example, in "The main service".
+
+**Async is outside the model.** Nothing awaits, which is the right call — but it means a rejected promise crosses the tree with no path in it, while every synchronous failure carries one. The browser example in the README is async, so the asymmetry will be met early. Not a bug; a documentation gap.
+
+**Two error voices.** `Couldn't process request at app/inner: spawn must return an App` next to `App at app/inner provides no service named "x"`. Both carry the path, which is what matters, but a caller writing a `catch` has two shapes to parse. I would pick one prefix and keep it.
+
+**Nothing can list itself.** The README's notes app hand-writes `'notes: add | get | list | remove'`, which will drift. A single `$` that the engine could answer — "the service names this manifest holds" — would be cheap, and privacy is kept since names are already public by construction. I understand refusing it on purity grounds; I would still want it.
 
 ## Nits
 
-* `${ path.value }` in the two `TypeError` messages of `#processor` and the spawn guards breaks the spacing used everywhere else (`${ path .value }`).
-* The test *the main service is requested by an empty or missing name* asserts `app .$ ( '   ' ) === 'main'`, but whitespace is not the empty name: it misses and is caught by the fallback. The service returns `'main'` either way, so the test cannot tell the two routes apart. Returning the `fallback` flag would make it honest.
-* The README *Errors* list omits the three spawn guards, which are the errors a subclasser is most likely to meet.
-* The `Logged` example hands the private `Path` instance to `console .log` as part of `argv`. Harmless, since subclasses are trusted, but it shows the token that the rest of the design works hard to hide.
-* "private data, reachable only from inside the app" is true of the engine, not of the manifest: a service is called with `this` bound to it and can hand it back, as one test does. "reachable only through a service" would be exact.
+* `package.json` ships an `examples` directory that is not in the tree — the README's four snippets want to live there.
+* The mutation window in `#resolve` is safe only because the two possible `#missing` returns both happen *before* the `path .push`. That is true, and it is not obvious; the comment above the push explains the nameless-branch case but not the ordering invariant.
+* `'$' + name` allocates on every hop. Irrelevant at this scale, worth remembering if someone puts this on a hot path.
+* Inherited properties being services means a polluted `Object.prototype.$x` is a service on every manifest with a normal prototype. Inherent to the design and probably acceptable, but it is a sentence in the threat model, not nothing.
+* The formatting — no indentation, spaces around `.` — is consistent and clearly deliberate, so it reads fine once you accept it, but it will cost contributors a beat and every formatter config they own.
 
-## Ideas
+## Verdict
 
-* **Introspection.** There is no way to ask an app what it provides. A single service — a conventional `$services` returning the `$`-prefixed names — would give help screens, CLI completion and HTTP discovery for free, without touching the core.
-* **A path shorthand.** `$ ( 'todo/add', 'milk' )` is the one sugar a CLI, a URL router and a test all want, and it is a split away. Worth refusing on purpose if you refuse it.
-* **Say what this is not.** No middleware, no async awareness, no schema. That is the strength here — stating it in the README stops the first three feature requests.
+The idea earns its size. The implementation is careful where it matters (privacy, path forging, cache poisoning) and lazy where it should be (the context). The test file is better than the code it tests, which is the right way round.
+
+My priorities, in order: document the async boundary and the per-manifest identity rule, unify the error prefix, add the `examples/` directory the manifest already promises. Everything else is taste.
+
