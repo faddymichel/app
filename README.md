@@ -1,302 +1,146 @@
 # App
 
-A tiny dispatcher that turns a plain object — the **manifest** — into a callable tree of services.
+An app is a function.
 
-* zero dependencies, one default export, one public entry point: `app .$`
-* a service is any manifest property whose name starts with `$`
-* nesting is just objects inside objects, resolved lazily and memoized per tree
-* Author: Faddy Michel — License: The Unlicense
+Other JS frameworks build graphical user interfaces. `App` builds the app itself: a tree of subapps where every node is a plain function you can call, pass around, or hand to a foreign app so it can talk to yours.
+
+Write the logic of your system once, as one app. Then give its function to a command-line app, to a browser app, to an HTTP server, to a test runner — none of them need to know anything but how to call a function.
 
 ```js
 import App from './index.js';
 ```
 
-## 30 seconds
+## The manifest
+
+An app wraps a *manifest*: any non-null, non-function object, of any class.
+
+Every property named with a leading `$` is a **service**. Everything else is private data, reachable only from inside the app, because a function service is called with `this` bound to the manifest.
 
 ```js
-const api = new App ( { name: 'api', manifest: {
+const todo = {
 
-$version: '1.4.0',                                // primitive: returned as is
+  items: [],
 
-$hello ( context, who ) { return `hi ${ who }` }, // function: called
+  $add ( context, text ) { return this .items .push ( text ) },
+  $list () { return [ ... this .items ] },
 
-$users: {                                         // object: nested app
+};
 
-$get ( context, id ) { return { id } }
+const app = new App ( { name: 'todo', manifest: todo } );
+```
 
-},
+Inherited properties count as services too, so a manifest can be a class instance and its methods are the services.
 
-$ ( context, name ) {                             // main service: catches the rest
-throw new Error ( `unknown service: ${ name }` );
-}
+## The engine
+
+`app .$` is the engine: a bound function named after the app. It is the only way in, so the manifest and the tree cache stay private.
+
+```js
+app .$ ( 'add', 'milk' );   // 1
+app .$ ( 'list' );          // [ 'milk' ]
+```
+
+The first argument is the service name, the rest are its arguments. Hand `app .$` to anyone: it is a plain function.
+
+```js
+const cli = $ => $ ( ... process .argv .slice ( 2 ) );
+
+cli ( app .$ );
+```
+
+## What a service value means
+
+| value in the manifest | what the engine does |
+| --- | --- |
+| primitive (string, number, bigint, boolean, symbol) | returns it as is |
+| function | calls it: `service .call ( manifest, context, ... rest )` |
+| object (including arrays and class instances) | treats it as the manifest of a **subapp** and forwards the rest of the call to it |
+| `undefined` or `null`, or absent | **missing** — see fallback below |
+
+Because any object is a sub-manifest, keep plain data out of `$` properties.
+
+## Trees
+
+A service holding an object is a branch. Calls walk down it, one name per level.
+
+```js
+const system = new App ( { name: 'system', manifest: {
+
+  $version: '1.0.0',
+  $todo: todo,
 
 } } );
 
-api .$ ( 'version' );         // '1.4.0'
-api .$ ( 'hello', 'world' );  // 'hi world'
-api .$ ( 'users', 'get', 7 ); // { id: 7 }
-api .$ ( 'nope' );            // Error: unknown service: nope
+system .$ ( 'version' );             // '1.0.0'
+system .$ ( 'todo', 'add', 'eggs' ); // 2
 ```
 
-## Constructor
+Subapps are built on first use and cached per manifest object in a `WeakMap` shared by the whole tree, so the same manifest always answers as the same app, with the same state and identity.
 
-`new App ( { name, manifest, root } )`
+* `app .name` — the label, and the first segment of every path.
+* `app .root` — the app at the root of the tree; an app built without `root` is its own root and owns the cache.
 
-* `name` — optional string, defaults to `'app'`, must be non-empty; it is the function name of the engine and the first segment of every path
-* `manifest` — required; any non-null, non-function object, of any class, with or without a prototype chain
-* `root` — optional `App`; leave it out to start a new tree, pass one to join an existing tree (the engine does this for you when it spawns subapps)
+## The main service
 
-Throws `TypeError` when `name` is not a non-empty string, when `manifest` is not an object, or when `root` is not an `App`.
+The service named `''` — the property `$` — is the **main service**. It answers a call with no name:
 
-## Instance API
+```js
+app .$ ();   // calls manifest .$
+```
 
-* `app .$` — the engine: a bound, named function, the only way to call services; safe to detach (`const $ = app .$`)
-* `app .name` — the label the app was built with
-* `app .root` — the app at the root of the tree; an app that started its own tree answers itself
-* `app .spawn ( options )` — builds subapps, `new this .constructor ( options )` by default; override it when your subclass changes the constructor signature
+It also catches any call for a missing service, receiving the **full** argument list, the asked-for name first, and `context .fallback === true`:
 
-Everything else — the manifest, the cache, the path logic — is private.
+```js
+const router = {
 
-## Service kinds
+  $ ( { fallback, path }, name, ... rest ) {
 
-What the engine does with the value it finds at `manifest [ '$' + name ]`:
+    if ( fallback )
+      return `${ path .join ( '/' ) }: no route named "${ name }"`;
 
-* `boolean`, `number`, `bigint`, `string`, `symbol` — returned as is, never called
-* `function` — called as `service .call ( manifest, context, ... argv )`, so `this` is the manifest (private fields and sibling methods work) and the first parameter is always the context
-* non-null `object` — treated as the manifest of a subapp; the rest of the arguments are forwarded to it
-* `undefined` or `null` — treated as **missing**: the main service catches the call, otherwise a `ReferenceError` is thrown
+    return 'welcome';
 
-Own and inherited properties are both services, so prototype chains give you defaults for free.
+  },
 
-## Call protocol
+};
+```
 
-`app .$ ( name, ... argv )`
+A nameless branch adds no segment to the path and the subapp inherits the name of the app holding it.
 
-* `name` must be a string, or be left out entirely — anything else throws `TypeError`
-* a missing `name` means the empty name, which is the **main service**, the `$` property
-* lookup is a single read of `'$' + name` on the manifest, including inherited properties
-* when the value is missing and `name` is not empty, the main service is called instead with the **whole** argument list (`name` first) and `context .fallback === true`
-* when nothing can answer, you get a `ReferenceError`
+## The context
 
-## Context
+A function service is called with a frozen context as its first argument:
 
-The frozen object handed to every function service as its first argument:
+* `context .$` — the engine of the app, bound to the current route, for calling siblings while keeping the path:
+  ```js
+  $total ( { $ } ) { return $ ( 'list' ) .length }
+  ```
+* `context .path` — an array of the segments walked to reach this call, e.g. `[ 'system', 'todo' ]`.
+* `context .fallback` — `true` only when the main service is catching a request for a missing service.
 
-* `context .$` — an engine bound to the current app and path; call siblings with it: `context .$ ( 'other', ... argv )`; its function name is the joined path, handy in stack traces
-* `context .path` — a fresh array copy of the path segments leading to the app that holds this service
-* `context .fallback` — `true` only when this main service is catching a request for a service that was missing; `false` when it was asked for directly
-
-It is built lazily: a service that only reads its arguments costs nothing extra.
-
-## Paths
-
-* a path starts with the root app's `name`
-* every **named** object branch pushes its name onto the path
-* function services push nothing: `context .path` is the path of the app holding them
-* an object sitting on the main service (`$`) pushes nothing either and keeps the parent's name
-* paths only ever appear in error messages, `context .path` and the name of `context .$`
-* paths cannot be forged from outside: the internal path class is private, so passing an array as the first argument is just a bad service name
-
-## Caching and identity
-
-* each tree owns one `WeakMap` from manifest object to app, created by the root and shared by every branch
-* the root registers its own manifest, so a branch pointing back at it resolves to the root app itself
-* the same manifest object mounted in two places resolves to the same subapp instance (its `name` comes from the first mount, its path always comes from the current call)
-* subapps are only built on first use, never at construction time
+Both `$` and `path` are built on first read, so a service that only reads its arguments costs nothing extra.
 
 ## Errors
 
-* `TypeError: name must be a non-empty string`
-* `TypeError: manifest must be a non-function object of any class`
-* `TypeError: root must be an App`
-* `TypeError: Couldn't process request at <path>: service name must be a string. Provided is of type <type>`
-* `TypeError: Couldn't process request at <path>: spawn must return an App`
-* `TypeError: Couldn't process request at <path>: spawn must return an App wrapping the manifest it was given`
-* `TypeError: Couldn't process request at <path>: spawn must return an App rooted in the tree it was spawned for`
-* `ReferenceError: App at <path> provides no main service`
-* `ReferenceError: App at <path> provides no service named "<name>"`
+* `TypeError` — `name` is not a non-empty string, `manifest` is not a non-function object, `root` is not an `App`, or a requested service name is not a string.
+* `ReferenceError` — `App at <path> provides no main service`, or `App at <path> provides no service named "<name>"`.
 
-## Subclassing
+Every message carries the path, so you always know where the call died.
 
-Keep the `{ name, manifest, root }` signature and your subclass inherits the whole tree for free. Change it, and override `spawn`:
+## Extending
+
+Subapps are built by `spawn ( { name, manifest, root } )`, which calls `new this .constructor ( options )`. Subclass freely:
 
 ```js
-class Traced extends App {
+class Logged extends App {
 
-#logger;
-
-constructor ( { name, manifest, root, logger } ) {
-
-super ( { name, manifest, root } );
-
-this .#logger = logger;
+  $ = ( ... argv ) => ( console .log ( this .name, argv ), super .$ ( ... argv ) );
 
 };
-
-spawn ( options ) { return new this .constructor ( { ... options, logger: this .#logger } ) };
-
-};
-
-const app = new Traced ( { name: 'api', manifest, logger: console } );
 ```
 
-`spawn` must return an `App` that wraps the manifest it was given and that is rooted in the same tree — the engine checks all three and refuses anything else.
+If your subclass changes the constructor signature, override `spawn` so new subapps get what that constructor needs. A spawned app is adopted only if it is an `App`, wraps the very manifest it was given, and shares the root of the tree it was spawned for — otherwise the call throws.
 
-## Recipes
+## License
 
-### Configuration tree
-
-```js
-const config = new App ( { name: 'config', manifest: {
-
-$port: Number ( process .env .PORT ?? 8080 ),
-$host: process .env .HOST ?? '0.0.0.0',
-
-$database: {
-
-$url: process .env .DATABASE_URL,
-$pool: 10
-
-}
-
-} } );
-
-config .$ ( 'port' );                 // 8080
-config .$ ( 'database', 'url' );      // 'postgres://…'
-```
-
-### HTTP router, with ids caught by the main service
-
-```js
-const router = new App ( { name: 'api', manifest: {
-
-$users: {
-
-$search ( context, query ) { return database .users .search ( query ) },
-
-$ ( context, id ) {
-
-// '/users'      -> no name at all, fallback is false
-// '/users/42'   -> '42' was not a service, fallback is true
-
-return context .fallback
-? database .users .find ( Number ( id ) )
-: database .users .all ();
-
-}
-
-},
-
-$ ( context, name ) { throw Object .assign ( new Error ( `no route for "${ name }"` ), { status: 404 } ) }
-
-} } );
-
-server .on ( 'request', ( request, response ) => {
-
-const segments = new URL ( request .url, 'http://host' ) .pathname .split ( '/' ) .filter ( Boolean );
-
-try { response .end ( JSON .stringify ( router .$ ( ... segments ) ) ) }
-
-catch ( error ) {
-
-response .statusCode = error .status ?? 500;
-response .end ( error .message );
-
-};
-
-} );
-```
-
-### Service container with lazy singletons
-
-A manifest can be a class instance, so private state stays private and `this` is the container itself:
-
-```js
-class Container {
-
-#database;
-
-$config = { $url: process .env .DATABASE_URL, $pool: 10 };
-
-$database ( context ) {
-
-return this .#database ??= new Database (
-
-context .$ ( 'config', 'url' ),
-context .$ ( 'config', 'pool' )
-
-);
-
-};
-
-$users ( context ) { return new UserRepository ( context .$ ( 'database' ) ) };
-
-};
-
-const services = new App ( { name: 'services', manifest: new Container } );
-
-await services .$ ( 'users' ) .find ( 1 );
-```
-
-### Translations with a fallback locale
-
-An object on the main service delegates the **whole** request, path untouched:
-
-```js
-const english = { $greeting: 'Hello', $bye: 'Bye' };
-const french  = { $greeting: 'Bonjour', $: english };
-
-const i18n = new App ( { name: 'i18n', manifest: { $en: english, $fr: french } } );
-
-i18n .$ ( 'fr', 'greeting' ); // 'Bonjour'
-i18n .$ ( 'fr', 'bye' );      // 'Bye'   — caught by the fallback locale
-```
-
-### Settings with defaults on the prototype
-
-```js
-const defaults = { $theme: 'light', $pageSize: 20, $beta: false };
-
-const preferences = Object .create ( defaults );
-
-preferences .$theme = 'dark';
-
-const settings = new App ( { name: 'settings', manifest: preferences } );
-
-settings .$ ( 'theme' );    // 'dark'      — own
-settings .$ ( 'pageSize' ); // 20          — inherited
-```
-
-### CLI dispatch
-
-```js
-const cli = new App ( { name: 'cli', manifest: {
-
-$build ( context, ... argv ) { return build ( argv ) },
-$test ( context, ... argv ) { return test ( argv ) },
-
-$ ( context, name ) {
-
-console .error ( name ? `unknown command: ${ name }` : 'usage: cli <build|test> [options]' );
-
-process .exitCode = 1;
-
-}
-
-} } );
-
-cli .$ ( ... process .argv .slice ( 2 ) );
-```
-
-## Gotchas
-
-* the `$` prefix lives in the manifest only — you ask for `'users'`, the engine reads `$users`
-* the `$` property is the main service, the service with the empty name
-* function services are never sub-manifests; nest with plain objects or class instances
-* always skip the context: `function ( context, ... yourArguments )`; arrow functions work too, they just lose `this`
-* a service holding `undefined` or `null` is missing, so a value you want to return as `null` must come from a function
-* arrays are objects: `$tags: [ 'a', 'b' ]` becomes a subapp, not a value — return arrays from functions instead
-* never mount an `App` instance as a service value, mount the manifest it wraps
-* service names must be strings: numeric route segments are caught by the main service with `context .fallback === true`
-* the engine is bound and the context is frozen, so both can be passed around safely
-* `app .$ ()` and `app .$ ( '' )` both call the main service directly, with `context .fallback === false`
+The Unlicense.
