@@ -50,12 +50,10 @@ cli ( app .$ );
 
 ## What a service value means
 
-| value in the manifest | what the engine does |
-| --- | --- |
-| primitive (string, number, bigint, boolean, symbol) | returns it as is |
-| function | calls it: `service .call ( manifest, context, ... rest )` |
-| object (including arrays and class instances) | treats it as the manifest of a **subapp** and forwards the rest of the call to it |
-| `undefined` or `null`, or absent | **missing** — see fallback below |
+* **primitive (string, number, bigint, boolean, symbol)** — returns it as is.
+* **function** — calls it: `service .call ( manifest, context, ... rest )`.
+* **object (including arrays and class instances)** — treats it as the manifest of a **subapp** and forwards the rest of the call to it.
+* **`undefined` or `null`, or absent** — **missing**, see fallback below.
 
 Because any object is a sub-manifest, keep plain data out of `$` properties.
 
