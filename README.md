@@ -6,9 +6,130 @@ Other JS frameworks build graphical user interfaces. `App` builds the app itself
 
 Write the logic of your system once, as one app. Then give its function to a command-line app, to a browser app, to an HTTP server, to a test runner — none of them need to know anything but how to call a function.
 
+## A taste
+
+**The app** — the whole logic of the system, written once, knowing nothing about screens, sockets or terminals:
+
 ```js
 import App from './index.js';
+
+const notes = new App ( { name: 'notes', manifest: {
+
+  // plain properties are private: only the services below can reach them
+
+  items: new Map,
+  sequence: 0,
+
+  $add ( context, title, body = '' ) {
+
+    const id = String ( ++ this .sequence );
+
+    this .items .set ( id, { id, title, body } );
+
+    return id;
+
+  },
+
+  $get ( context, id ) { return this .items .get ( id ) ?? null },
+  $list () { return [ ... this .items .values () ] },
+  $remove ( context, id ) { return this .items .delete ( id ) },
+
+  // the main service answers a bare call, and catches whatever name it does not know
+
+  $ ( { fallback, path }, name ) {
+
+    if ( fallback )
+      throw new ReferenceError ( `${ path .join ( '/' ) }: unknown command "${ name }"` );
+
+    return 'notes: add | get | list | remove';
+
+  },
+
+} } );
+
+export default notes .$;
 ```
+
+**A command-line app** — it needs nothing but a function:
+
+```js
+import notes from './notes.js';
+
+const cli = $ => {
+
+  try { console .log ( JSON .stringify ( $ ( ... process .argv .slice ( 2 ) ), null, 2 ) ) }
+  catch ( error ) { console .error ( error .message ), process .exitCode = 1 }
+
+};
+
+cli ( notes );
+```
+
+```sh
+node cli.js add milk 'two bottles'   # "1"
+node cli.js list                     # [ { "id": "1", "title": "milk", ... } ]
+node cli.js                          # "notes: add | get | list | remove"
+```
+
+**A little server** — the URL path is the argument list:
+
+```js
+import { createServer } from 'node:http';
+import notes from './notes.js';
+
+const serve = $ => createServer ( ( request, response ) => {
+
+  const argv = request .url .split ( '/' ) .filter ( Boolean ) .map ( decodeURIComponent );
+
+  try {
+
+    const answer = $ ( ... argv );
+
+    response .writeHead ( 200, { 'content-type': 'application/json' } );
+    response .end ( JSON .stringify ( answer ?? null ) );
+
+  }
+
+  catch ( error ) {
+
+    response .writeHead ( error instanceof ReferenceError ? 404 : 400 );
+    response .end ( error .message );
+
+  };
+
+} );
+
+serve ( notes ) .listen ( 8080 );
+```
+
+**A little web client** — a remote app is still just a function, so it grafts onto a local tree as any other branch:
+
+```js
+import App from './index.js';
+
+const remote = ( ... argv ) =>
+  fetch ( '/' + argv .map ( encodeURIComponent ) .join ( '/' ) ) .then ( answer => answer .json () );
+
+const ui = new App ( { name: 'ui', manifest: {
+
+  // the server's app, reachable as a nameless branch of this one
+
+  $notes: { $: ( context, ... argv ) => remote ( ... argv ) },
+
+  async $render ( { $ } ) {
+
+    document .body .innerHTML = ( await $ ( 'notes', 'list' ) )
+      .map ( note => `<li>${ note .title }</li>` ) .join ( '' );
+
+  },
+
+} } );
+
+await ui .$ ( 'notes', 'add', 'eggs' );
+await ui .$ ( 'render' );
+```
+
+Three hosts, one app, zero glue: every one of them only ever learned how to call a function.
 
 ## The manifest
 
@@ -54,8 +175,6 @@ cli ( app .$ );
 * **function** — calls it: `service .call ( manifest, context, ... rest )`.
 * **object (including arrays and class instances)** — treats it as the manifest of a **subapp** and forwards the rest of the call to it.
 * **`undefined` or `null`, or absent** — **missing**, see fallback below.
-
-Because any object is a sub-manifest, keep plain data out of `$` properties.
 
 ## Trees
 
