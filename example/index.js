@@ -3,7 +3,7 @@ export default class Notebook {
 $ ( _, key, ... note ) {
 
 if ( ! note .length )
-return Object .keys ( this ) .filter ( property => property .startsWith ( '$' ) && this [ property ] instanceof Notebook .#Note ) .map ( property => this [ property ] );
+return Object .keys ( this ) .filter ( key => key .startsWith ( '$' ) && this [ key ] instanceof Notebook .#Note ) .map ( key => this [ key ] );
 
 this [ '$' + note .shift () ] = new Notebook .#Note ( note .join ( ' ' ) );
 
