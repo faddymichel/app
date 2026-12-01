@@ -154,8 +154,27 @@ const path = App .#path ( argv [ 0 ] instanceof App .#Path ? argv .shift () : [ 
 
 let [ name, ... rest ] = argv;
 
+// a service name may also be a symbol, as long as it is registered in the global symbol registry:
+// its key names the service, and the `_$` prefix keeps symbol services apart from string ones,
+// so `Symbol .for ( 'x' )` reads `_$x` while `'x'` reads `$x`
+
+const symbolic = typeof name === 'symbol';
+
+if ( symbolic ) {
+
+const key = Symbol .keyFor ( name );
+
+if ( key === undefined )
+throw new TypeError ( `Couldn't process request at ${ path .value }: a symbol service name must be registered in the global symbol registry. Provided is ${ String ( name ) }` );
+
+name = key;
+
+};
+
+const prefix = symbolic ? '_$' : '$';
+
 if ( name !== undefined && typeof name !== 'string' )
-throw new TypeError ( `Couldn't process request at ${ path.value }: service name must be a string. Provided is of type ${ typeof name }` );
+throw new TypeError ( `Couldn't process request at ${ path.value }: service name must be a string or a registered symbol. Provided is of type ${ typeof name }` );
 
 // a missing name is read as the empty name, the name of the main service
 
@@ -164,7 +183,7 @@ name = '';
 
 // both owned and Inherited properties are treated as services
 
-const resolved = this .#resolve ( path, name, manifest [ '$' + name ], rest );
+const resolved = this .#resolve ( path, name, manifest [ prefix + name ], rest );
 
 if ( resolved !== App .#missing )
 return resolved;
@@ -175,7 +194,7 @@ return resolved;
 // and it is told, through `context .fallback`, that it was reached this way,
 // so it never has to guess whether the first argument is a name it was asked to catch
 
-if ( name !== '' ) {
+if ( symbolic || name !== '' ) {
 
 const main = manifest .$;
 
@@ -184,10 +203,10 @@ return this .#resolve ( path, '', main, argv, true );
 
 };
 
-if ( name === '' )
+if ( ! symbolic && name === '' )
 throw new ReferenceError ( `App at ${ path .value } provides no main service` );
 
-throw new ReferenceError ( `App at ${ path .value } provides no service named "${ name }"` );
+throw new ReferenceError ( `App at ${ path .value } provides no service named ${ symbolic ? `Symbol .for ( "${ name }" )` : `"${ name }"` }` );
 
 };
 
