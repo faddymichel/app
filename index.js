@@ -160,16 +160,27 @@ let [ name, ... rest ] = argv;
 
 const symbolic = typeof name === 'symbol';
 
+// a symbol kept out of the registry has no key, so it names no property and can match no service
+// rather than refusing the call, it is handed to the main service as a fallback,
+// which reads the symbol itself, untouched, as the name it was asked to catch
+
+let unregistered = false;
+
 if ( symbolic ) {
 
 const key = Symbol .keyFor ( name );
 
 if ( key === undefined )
-throw new TypeError ( `Couldn't process request at ${ path .value }: a symbol service name must be registered in the global symbol registry. Provided is ${ String ( name ) }` );
+unregistered = true;
 
+else
 name = key;
 
 };
+
+// an unregistered symbol names nothing to look up, so the manifest is walked only for a name that may exist
+
+if ( ! unregistered ) {
 
 const prefix = symbolic ? '_$' : '$';
 
@@ -188,13 +199,15 @@ const resolved = this .#resolve ( path, name, manifest [ prefix + name ], rest )
 if ( resolved !== App .#missing )
 return resolved;
 
+};
+
 // Service whose value is undefined or null is treated as missing
 // in this case the main service is provided with full argv to be fully free on how to operate this call
 // it is dispatched with the value just read, so a single request never walks the manifest twice
 // and it is told, through `context .fallback`, that it was reached this way,
 // so it never has to guess whether the first argument is a name it was asked to catch
 
-if ( symbolic || name !== '' ) {
+if ( unregistered || symbolic || name !== '' ) {
 
 const main = manifest .$;
 
@@ -206,7 +219,7 @@ return this .#resolve ( path, '', main, argv, true );
 if ( ! symbolic && name === '' )
 throw new ReferenceError ( `App at ${ path .value } provides no main service` );
 
-throw new ReferenceError ( `App at ${ path .value } provides no service named ${ symbolic ? `Symbol .for ( "${ name }" )` : `"${ name }"` }` );
+throw new ReferenceError ( `App at ${ path .value } provides no service named ${ unregistered ? String ( name ) : symbolic ? `Symbol .for ( "${ name }" )` : `"${ name }"` }` );
 
 };
 
