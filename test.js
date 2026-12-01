@@ -87,19 +87,43 @@ assert .equal ( app .$ ( 'here' ), 'app' );
 
 } );
 
-test ( 'service names must be strings', () => {
+test ( 'the app name is exposed without reaching into the engine', () => {
+
+const named = new App ( { name: 'service', manifest: {} } );
+
+assert .equal ( named .name, 'service' );
+assert .equal ( named .name, named .$ .name );
+
+const unnamed = new App ( { manifest: {} } );
+
+assert .equal ( unnamed .name, 'app' );
+
+} );
+
+test ( 'service names must be strings or registered symbols', () => {
 
 const app = create ( { $ping: () => 'pong' } );
 
 assert .throws (
 
 () => app .$ ( 42 ),
-{ name: 'TypeError', message: "Couldn't process request at app: service name must be a string. Provided is of type number" }
+{ name: 'TypeError', message: "Couldn't process request at app: service name must be a string or a registered symbol. Provided is of type number" }
 
 );
 
-assert .throws ( () => app .$ ( Symbol ( 'ping' ) ), TypeError );
 assert .throws ( () => app .$ ( null ), TypeError );
+assert .throws ( () => app .$ ( {} ), TypeError );
+assert .throws ( () => app .$ ( true ), TypeError );
+
+// a symbol names a service instead of breaking the call,
+// so an unregistered one is simply missing
+
+assert .throws (
+
+() => app .$ ( Symbol ( 'ping' ) ),
+{ name: 'ReferenceError', message: 'App at app provides no service named Symbol(ping)' }
+
+);
 
 } );
 
@@ -380,6 +404,7 @@ manifest: { $inner: { $deep: { $ping: () => 'pong' } } }
 
 assert .equal ( app .$ ( 'inner', 'deep', 'ping' ), 'pong' );
 assert .deepEqual ( spawned .map ( ( { $ } ) => $ .name ), [ 'inner', 'deep' ] );
+assert .deepEqual ( spawned .map ( ( { name } ) => name ), [ 'inner', 'deep' ] );
 
 // a subapp used on its own reports its own name
 
@@ -654,7 +679,7 @@ const app = create ( { $path: ( { path } ) => path } );
 assert .throws (
 
 () => app .$ ( [ 'forged' ], 'path' ),
-{ name: 'TypeError', message: "Couldn't process request at app: service name must be a string. Provided is of type object" }
+{ name: 'TypeError', message: "Couldn't process request at app: service name must be a string or a registered symbol. Provided is of type object" }
 
 );
 
@@ -931,6 +956,213 @@ assert .equal ( reads, 1 );
 
 } );
 
+// symbolic service names
+
+test ( 'a registered symbol names a service through the _$ prefix', () => {
+
+const app = create ( {
+
+$ping: () => 'string',
+_$ping: () => 'symbol'
+
+} );
+
+assert .equal ( app .$ ( 'ping' ), 'string' );
+assert .equal ( app .$ ( Symbol .for ( 'ping' ) ), 'symbol' );
+
+} );
+
+test ( 'symbol services and string services never read one another', () => {
+
+const app = create ( {
+
+$ping: () => 'string',
+_$pong: () => 'symbol'
+
+} );
+
+assert .equal ( app .$ ( 'ping' ), 'string' );
+assert .equal ( app .$ ( Symbol .for ( 'pong' ) ), 'symbol' );
+
+assert .throws ( () => app .$ ( Symbol .for ( 'ping' ) ), ReferenceError );
+assert .throws ( () => app .$ ( 'pong' ), ReferenceError );
+
+// a string cannot reach a symbol service by spelling its prefix
+
+assert .throws ( () => app .$ ( '_$pong' ), ReferenceError );
+
+} );
+
+test ( 'a symbol service may hold anything a string service may', () => {
+
+const inner = Symbol .for ( 'inner' );
+
+const app = create ( {
+
+_$version: '1.0.0',
+_$greet: ( context, who ) => `hello ${ who }`,
+_$inner: { $ping: () => 'pong', $path: ( { path } ) => path }
+
+} );
+
+assert .equal ( app .$ ( Symbol .for ( 'version' ) ), '1.0.0' );
+assert .equal ( app .$ ( Symbol .for ( 'greet' ), 'world' ), 'hello world' );
+assert .equal ( app .$ ( inner, 'ping' ), 'pong' );
+
+// the subapp is named after the key of the symbol holding it
+
+assert .deepEqual ( app .$ ( inner, 'path' ), [ 'app', 'inner' ] );
+
+} );
+
+test ( 'a manifest reached by both a string and a symbol shares one subapp', () => {
+
+let spawns = 0;
+
+class Counted extends App {
+
+spawn ( options ) { spawns ++; return new Counted ( options ) };
+
+};
+
+const inner = { $ping: () => 'pong' };
+
+const app = new Counted ( {
+
+name: 'app',
+manifest: { $inner: inner, _$inner: inner }
+
+} );
+
+assert .equal ( app .$ ( 'inner', 'ping' ), 'pong' );
+assert .equal ( app .$ ( Symbol .for ( 'inner' ), 'ping' ), 'pong' );
+assert .equal ( spawns, 1 );
+
+} );
+
+test ( 'inherited symbol services are services too', () => {
+
+class Services {
+
+_$ping () { return 'pong' };
+
+};
+
+assert .equal ( create ( new Services ) .$ ( Symbol .for ( 'ping' ) ), 'pong' );
+
+const base = { _$ping: () => 'pong' };
+
+assert .equal ( create ( Object .create ( base ) ) .$ ( Symbol .for ( 'ping' ) ), 'pong' );
+
+} );
+
+test ( 'a missing symbol service reports the symbol it was asked for', () => {
+
+const app = create ( { $ping: () => 'pong' } );
+
+assert .throws (
+
+() => app .$ ( Symbol .for ( 'nope' ) ),
+{ name: 'ReferenceError', message: 'App at app provides no service named Symbol .for ( "nope" )' }
+
+);
+
+// a symbol kept out of the registry names nothing, and is reported as it prints
+
+assert .throws (
+
+() => app .$ ( Symbol ( 'token' ) ),
+{ name: 'ReferenceError', message: 'App at app provides no service named Symbol(token)' }
+
+);
+
+// a nested manifest reports its own path
+
+const nested = create ( { $math: { $add: ( context, a, b ) => a + b } } );
+
+assert .throws (
+
+() => nested .$ ( 'math', Symbol .for ( 'div' ) ),
+{ name: 'ReferenceError', message: 'App at app/math provides no service named Symbol .for ( "div" )' }
+
+);
+
+} );
+
+test ( 'the main service catches symbol names untouched', () => {
+
+const registered = Symbol .for ( 'registered' );
+const unregistered = Symbol ( 'unregistered' );
+
+const app = create ( {
+
+$ ( { fallback }, name, ... rest ) { return { fallback, name, rest } },
+
+_$ping: () => 'pong'
+
+} );
+
+assert .equal ( app .$ ( Symbol .for ( 'ping' ) ), 'pong' );
+assert .deepEqual ( app .$ ( registered, 1, 2 ), { fallback: true, name: registered, rest: [ 1, 2 ] } );
+assert .deepEqual ( app .$ ( unregistered ), { fallback: true, name: unregistered, rest: [] } );
+
+} );
+
+test ( 'a nested main manifest catches symbol names too', () => {
+
+const token = Symbol .for ( 'token' );
+
+const app = create ( { $: { $ ( context, name ) { return name } } } );
+
+assert .equal ( app .$ ( token ), token );
+
+} );
+
+test ( 'a symbol with an empty key names the _$ service, never the main one', () => {
+
+const empty = Symbol .for ( '' );
+
+const app = create ( {
+
+_$: () => 'symbolic main',
+$: () => 'main'
+
+} );
+
+assert .equal ( app .$ ( empty ), 'symbolic main' );
+assert .equal ( app .$ ( '' ), 'main' );
+assert .equal ( app .$ (), 'main' );
+
+// without a `_$` service, the main service catches it like any other symbol
+
+const caught = create ( { $ ( { fallback }, name ) { return { fallback, name } } } );
+
+assert .deepEqual ( caught .$ ( empty ), { fallback: true, name: empty } );
+
+// and a manifest holding neither says which symbol was asked for
+
+const bare = create ( { $ping: () => 'pong' } );
+
+assert .throws (
+
+() => bare .$ ( empty ),
+{ name: 'ReferenceError', message: 'App at app provides no service named Symbol .for ( "" )' }
+
+);
+
+} );
+
+test ( 'a nameless symbol service may hold a nested manifest keeping the path', () => {
+
+const empty = Symbol .for ( '' );
+
+const app = create ( { _$: { $ping: () => 'pong', $path: ( { path } ) => path } } );
+
+assert .equal ( app .$ ( empty, 'ping' ), 'pong' );
+assert .deepEqual ( app .$ ( empty, 'path' ), [ 'app' ] );
+
+} );
+
 // missing services
 
 test ( 'undefined and null services are missing', () => {
@@ -947,6 +1179,22 @@ assert .throws (
 assert .throws ( () => app .$ ( 'nada' ), ReferenceError );
 assert .throws ( () => app .$ ( 'unknown' ), ReferenceError );
 assert .throws ( () => app .$ (), ReferenceError );
+
+} );
+
+test ( 'a null symbol service is missing like any other', () => {
+
+const app = create ( {
+
+_$nothing: null,
+
+$ ( { fallback }, name ) { return { fallback, name } }
+
+} );
+
+const nothing = Symbol .for ( 'nothing' );
+
+assert .deepEqual ( app .$ ( nothing ), { fallback: true, name: nothing } );
 
 } );
 
@@ -1067,6 +1315,25 @@ assert .throws (
 
 () => app .$ ( 'math', 'vector', 'ping' ),
 { name: 'TypeError', message: "Couldn't process request at app/math: spawn must return an App" }
+
+);
+
+} );
+
+test ( 'a symbol service reaching a broken spawn reports its key in the path', () => {
+
+class Broken extends App {
+
+spawn () { return {} };
+
+};
+
+const app = new Broken ( { name: 'app', manifest: { _$inner: { $ping: () => 'pong' } } } );
+
+assert .throws (
+
+() => app .$ ( Symbol .for ( 'inner' ), 'ping' ),
+{ name: 'TypeError', message: "Couldn't process request at app/inner: spawn must return an App" }
 
 );
 
@@ -1203,7 +1470,7 @@ $list: () => items,
 
 $ ( { path }, name ) {
 
-throw new ReferenceError ( `no todo action '${ name }' at [${ path }]` );
+throw new ReferenceError ( `no todo action '${ String ( name ) }' at [${ path }]` );
 
 }
 
@@ -1222,6 +1489,15 @@ assert .throws (
 
 () => app .$ ( 'todo', 'drop', 0 ),
 { name: 'ReferenceError', message: "no todo action 'drop' at [app,todo]" }
+
+);
+
+// the same router catches a symbol, which reaches it as it is
+
+assert .throws (
+
+() => app .$ ( 'todo', Symbol ( 'drop' ) ),
+{ name: 'ReferenceError', message: "no todo action 'Symbol(drop)' at [app,todo]" }
 
 );
 
