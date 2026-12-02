@@ -1,90 +1,71 @@
-# Splitting `test.js` into `test/`
+# Splitting `test.js`
 
-The file already carries its own table of contents: every `// ...` banner inside it marks a
-coherent group of tests. Those banners are the seams to cut along, one file per banner, plus one
-file holding the few things every file needs.
+`test.js` is one flat file of ~60 tests already cut into sections by comments.
+Those comments are the seams: each one becomes a file.
 
-## Proposed layout
+## What we want
+
+* `node test/context.test.js` runs one suite alone (the runner prints TAP as soon as `test ()` is called, no flag needed),
+* `node --test test/context.test.js` runs that same suite through the runner,
+* `node --test` runs them all, one process per file,
+* `node test/` runs them all in a single process.
+
+## Layout
 
 ```
+index.js                       the App class
 test/
-  helpers/app.js            the `create` shortcut and the App subclasses used to observe spawning
-  construction.test.js      // construction
-  engine.test.js            // the engine  (the `$` function, the name, service name validation)
-  primitives.test.js        // primitive services
-  functions.test.js         // function services
-  objects.test.js           // object services  (nesting, cycles, the `$` prefix, subapp caching)
-  tree.test.js              // the tree and its cache  (root, two trees, adoption)
-  inheritance.test.js       // inheritance
-  context.test.js           // the context
-  main.test.js              // the main service
-  symbols.test.js           // symbolic service names
-  missing.test.js           // missing services
-  spawn.test.js             // spawn
-  app.test.js               // a small application  (the end to end case)
+  helpers.js                   shared `create` and spawn trackers
+  index.js                     the aggregator, for `node test/`
+  construction.test.js         // construction
+  engine.test.js               // the engine
+  primitives.test.js           // primitive services
+  functions.test.js            // function services
+  manifests.test.js            // object services + inheritance
+  tree.test.js                 // the tree and its cache
+  context.test.js              // the context
+  main.test.js                 // the main service
+  symbols.test.js              // symbolic service names
+  missing.test.js              // missing services
+  spawn.test.js                // spawn
+  application.test.js          // a small application
 ```
 
-Thirteen files is a lot for ~60 tests; `inheritance` (2 asserts) and `primitives` (1 test) can be
-folded into `services.test.js` together with the function and object ones if you prefer four or
-five fatter files:
-
-```
-test/
-  helpers/app.js
-  construction.test.js      construction + the engine
-  services.test.js          primitives + functions + objects + inheritance + missing
-  context.test.js           the context + the main service
-  tree.test.js              the tree and its cache + spawn
-  symbols.test.js           symbolic service names
-  app.test.js               a small application
-```
-
-Either way the rule stays the same: a file is named after what it is about, never after how many
-tests fit in it.
+The three cache tests sitting at the end of the *object services* section
+( `subapps are cached per manifest object`, `a subapp is named after the service holding it`,
+`a cycle resolves back to the very app that was built` ) move to `tree.test.js`,
+where the rest of the cache already lives.
 
 ## The shared helpers
 
-`create` is used everywhere, and three throwaway subclasses (`Counted`, `Named`, `Tracked`,
-`Broken`) are re-declared in test after test. Export them as **factories**, never as module level
-state, so two files can never share a counter:
+Every file imports `App` from `../index.js` instead of `./index.js`,
+and the `create` shortcut moves out of the suites, together with the
+`Counted` / `Named` / `Tracked` subclasses that are copy-pasted a dozen times today.
 
 ```js
-// test/helpers/app.js
+// test/helpers.js
 
-import App from '../../index.js';
+import App from '../index.js';
 
 export const create = ( manifest, name = 'app' ) => new App ( { name, manifest } );
 
-// counts how many subapps a tree spawned
-
-export const counted = () => {
-
-const report = { spawns: 0 };
-
-report .App = class Counted extends App {
-
-spawn ( options ) { report .spawns ++; return new Counted ( options ) };
-
-};
-
-return report;
-
-};
-
-// keeps every subapp a tree spawned, in order
+// a subclass recording every spawn it answers,
+// replacing the `let spawns = 0` and `const spawned = []` blocks
 
 export const tracked = () => {
 
-const report = { spawned: [], options: [] };
+const spawned = [];
+const requests = [];
 
-report .App = class Tracked extends App {
+class Tracked extends App {
 
 spawn ( options ) {
 
+requests .push ( options );
+
 const subapp = new Tracked ( options );
 
-report .options .push ( options );
-report .spawned .push ( subapp );
+spawned .push ( subapp );
 
 return subapp;
 
@@ -92,59 +73,113 @@ return subapp;
 
 };
 
-return report;
+return { Tracked, spawned, requests };
 
 };
-
-// always returns something that is not an App
-
-export const broken = () => class Broken extends App { spawn () { return {} } };
 ```
 
 A test then reads:
 
 ```js
+const { Tracked, spawned } = tracked ();
+
+const app = new Tracked ( { name: 'app', manifest: { $inner: { $deep: { $ping: () => 'pong' } } } } );
+
+assert .equal ( app .$ ( 'inner', 'deep', 'ping' ), 'pong' );
+assert .deepEqual ( spawned .map ( ( { name } ) => name ), [ 'inner', 'deep' ] );
+```
+
+## A suite file
+
+Each file is self contained: it imports what it needs and registers its own tests,
+so it runs alone exactly as it runs in the batch.
+
+```js
+// App — context tests
+// run with `node test/context.test.js` or `node --test test/context.test.js`
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import App from '../index.js';
-import { create, counted } from './helpers/app.js';
+import { create } from './helpers.js';
 
-test ( 'subapps are cached per manifest object', () => {
-
-const { App: Counted, ... report } = counted ();
-
-const app = new Counted ( { name: 'app', manifest: { $inner: { $ping: () => 'pong' } } } );
-
-assert .equal ( app .$ ( 'inner', 'ping' ), 'pong' );
-assert .equal ( app .$ ( 'inner', 'ping' ), 'pong' );
-assert .equal ( report .spawns, 1 );
-
-} );
+test ( 'the context engine reaches siblings by their bare name', () => { /* ... */ } );
 ```
 
-## Running them
+No state crosses files: every test builds its own app, as it does today.
 
-* every import of `./index.js` becomes `../index.js` (`../../index.js` from `test/helpers/`),
-* `node --test` already walks `test/`, but its default pattern picks up **every** `.js` under it,
-  helpers included — they would be loaded as test files holding zero tests. Either accept that
-  (harmless, just noisy) or be explicit in `package.json`:
+## The aggregator
+
+```js
+// test/index.js
+// run with `node test/`
+
+import './construction.test.js';
+import './engine.test.js';
+import './primitives.test.js';
+import './functions.test.js';
+import './manifests.test.js';
+import './tree.test.js';
+import './context.test.js';
+import './main.test.js';
+import './symbols.test.js';
+import './missing.test.js';
+import './spawn.test.js';
+import './application.test.js';
+```
+
+`node test/` resolves the directory to `index.js`, which pulls every suite into one process
+and prints one report. It needs `"type": "module"` in `package.json`, which we already have.
+
+## The one gotcha
+
+With no path given, `node --test` discovers, among other patterns, **every** `.js` file under a
+`test/` directory — so it would also pick `test/index.js`, run the whole batch a second time, and
+double every line of the report.
+
+Two ways out, pick one:
+
+1. **Guard the aggregator.** The runner sets `NODE_TEST_CONTEXT` in the processes it spawns,
+   so `index.js` can stay quiet there and only do its job when started by hand:
+
+   ```js
+   // test/index.js
+
+   if ( ! process .env .NODE_TEST_CONTEXT ) await Promise .all ( [
+
+   './construction.test.js',
+   './engine.test.js',
+   // ...
+
+   ] .map ( file => import ( file ) ) );
+   ```
+
+   `test/helpers.js` is discovered too, but it registers no test and is reported as an empty file.
+
+2. **Give the runner the glob**, and keep `index.js` plain:
+
+   ```json
+   "scripts": { "test": "node --test test/*.test.js" }
+   ```
+
+I would take the first, so that the bare `node --test` someone types out of habit stays correct,
+and still add the script:
 
 ```json
-{ "scripts": { "test": "node --test test/*.test.js" } }
+"scripts": {
+
+  "test": "node --test",
+  "test:watch": "node --test --watch"
+
+}
 ```
 
-* `node --test --watch test/context.test.js` then runs one group alone, which is exactly what the
-  current run needs: the eight failures in `test.txt` are a single bug (`get $` reading `#engine`
-  off a `this` that is not an App, i.e. the context engine losing its receiver when destructured),
-  and they are spread over the engine, context, spawn and end to end groups. Split that way, the
-  three files that matter can be run in isolation while the other ten stay green.
+## Migration, in order
 
-## Optional refinements
-
-* wrap each file in a `suite ( 'the context', () => { ... } )` from `node:test` so the reporter
-  keeps the banner names that the single file had,
-* keep the two line header comment (`// App — <group>` and `// run with node --test`) at the top of
-  each file so any of them can be read on its own,
-* keep the end to end test last and alone: it is the only one that is not about a single rule, and
-  it doubles as the README example.
+1. create `test/helpers.js` with `create` and `tracked`,
+2. move each commented section of `test.js` into its file, fixing the `App` import to `../index.js`,
+3. replace the inline `Counted` / `Named` / `Tracked` classes with `tracked ()`,
+4. add `test/index.js` with the guard,
+5. delete `test.js`,
+6. check the three entry points give the same 60-odd tests: `node --test`, `node test/`, `node test/spawn.test.js`.
