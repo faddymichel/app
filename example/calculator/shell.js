@@ -1,3 +1,4 @@
+
 import { createInterface } from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 
@@ -18,16 +19,17 @@ class Shell extends App {
 
   // a line is an argument list: bare words, or anything between quotes
 
-  static parse ( line ) {
+static parse ( line ) {
 
-    return [ ... line .matchAll ( /"([^"]*)"|'([^']*)'|(\S+)/g ) ]
-      .map ( ( [ , double, single, bare ] ) => double ?? single ?? bare );
+return [ ... line .matchAll ( /"([^"]*)"|'([^']*)'|(\S+)/g ) ]
+.map ( ( [ , double, single, bare ] ) => double ?? single ?? bare );
 
-  };
+};
 
   async run () {
 
-    const terminal = createInterface ( { input, output } );
+    const 
+terminal = createInterface ( { input, output } );
 
     try {
 

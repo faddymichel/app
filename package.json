@@ -1,16 +1,32 @@
 {
 
-	"name": "@faddymichel/app",
-	"version": "1.0.0",
-	"description": "Tiny engine that turns a manifest object into an app of nested services",
-	"keywords": [ "app", "manifest", "service", "services", "engine", "dependency-injection", "router" ],
-	"license": "Unlicense",
-	"author": "Faddy Michel <faddymichel@gmail.com> (https://github.com/faddymichel)",
-	"type": "module",
-	"main": "index.js",
-	"exports": { ".": { "import": "./index.js" } },
-	"sideEffects": false,
-	"files": [ "index.js", "test.js", "examples" ],
+"name": "@faddymichel/app",
+"version": "1.0.0",
+"description": "Tiny engine that turns a manifest object into an app of nested services",
+"keywords": [ "app", "manifest", "service", "services", "engine", "dependency-injection", "router" ],
+"license": "Unlicense",
+"author": "Faddy Michel <faddymichel@gmail.com> (https://github.com/faddymichel)",
+"type": "module",
+"main": "index.js",
+
+"exports": {
+
+".": { "import": "./index.js" },
+"./test": { "import": "./test.js" },
+"./example/*": { "import": "./example/*/index.js" }
+
+},
+
+"sideEffects": false,
+
+"files": [
+
+"index.js",
+"test.js",
+"example"
+
+],
+
 	"scripts": { "test": "node --test" },
 	"repository": { "type": "git", "url": "git+https://github.com/faddymichel/app.git" },
 	"bugs": { "url": "https://github.com/faddymichel/app/issues" },

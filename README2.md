@@ -1,4 +1,4 @@
-# App — cheat sheet
+# App
 
 Turns a plain object into an app of nested services. ESM only, Node 18+.
 
@@ -11,12 +11,12 @@ import App from '@faddymichel/app';
 
 const app = new App ( { name: 'demo', manifest: {
 
-	$name: 'demo',
+	$name: 'Demo',
 	$greet ( { $ }, who = 'world' ) { return `Hello ${ who }, from ${ $ ( 'name' ) }` }
 
 } } );
 
-app .$ ( 'greet', 'Faddy' );   // 'Hello Faddy, from demo'
+console .log ( app .$ ( 'greet', 'Faddy' ) );   // 'Hello Faddy, from demo'
 ```
 
 ## Vocabulary
@@ -30,7 +30,7 @@ app .$ ( 'greet', 'Faddy' );   // 'Hello Faddy, from demo'
 ## `new App ( { name, manifest, root } )`
 
 - `name` — defaults to `'app'`; non-empty string, first segment of every path, name of the engine function.
-- `manifest` — no default, required; object of any class.
+- `manifest` — no default, required; non-null/non-function object of any class.
 - `root` — defaults to the app itself; the `App` whose tree (and cache) this app joins. Left out, the app starts a tree and registers its own manifest.
 
 Throws `TypeError`: no options object, `name` not a non-empty string, `manifest` missing/`null`/function/primitive, `root` not an `App`.
